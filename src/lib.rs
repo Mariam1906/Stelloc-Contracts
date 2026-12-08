@@ -85,6 +85,7 @@ pub enum Error {
     UnexpectedTokenBalance = 59,
     InvalidEvidenceDigest = 60,
     AuditSequenceOverflow = 61,
+    PaymentRejected = 62,
 }
 
 #[contracttype]
@@ -110,6 +111,7 @@ pub enum DataKey {
     PaymentApproval(u64),
     CancelledPayment(u64),
     AuditCheckpoint(u64),
+    RejectedPayment(u64),
 }
 
 #[contracttype]
@@ -321,6 +323,16 @@ pub struct PaymentCancelledEvent {
 }
 
 #[contractevent]
+pub struct PaymentRejectedEvent {
+    #[topic]
+    pub payment_id: u64,
+    pub allocation_id: u64,
+    pub rejected_by: Address,
+    pub amount: i128,
+    pub reference: BytesN<32>,
+}
+
+#[contractevent]
 pub struct VaultPauseChanged {
     pub paused: bool,
     pub approvals: Vec<Address>,
@@ -488,6 +500,14 @@ impl StellocVault {
             threshold,
         }
         .publish(&env);
+        Self::record_audit(
+            &env,
+            10,
+            0,
+            0,
+            0,
+            &BytesN::from_array(&env, &ZERO_DIGEST),
+        )?;
         Ok(())
     }
 
@@ -528,6 +548,14 @@ impl StellocVault {
             threshold,
         }
         .publish(&env);
+        Self::record_audit(
+            &env,
+            10,
+            0,
+            0,
+            0,
+            &BytesN::from_array(&env, &ZERO_DIGEST),
+        )?;
         Ok(())
     }
 
@@ -609,6 +637,14 @@ impl StellocVault {
             epoch,
         }
         .publish(&env);
+        Self::record_audit(
+            &env,
+            11,
+            allocation_id,
+            0,
+            0,
+            &BytesN::from_array(&env, &ZERO_DIGEST),
+        )?;
         Ok(())
     }
 
@@ -697,6 +733,14 @@ impl StellocVault {
             governance_version: gov.version,
         }
         .publish(&env);
+        Self::record_audit(
+            &env,
+            12,
+            0,
+            0,
+            0,
+            &BytesN::from_array(&env, &ZERO_DIGEST),
+        )?;
         Ok(())
     }
 
@@ -713,6 +757,14 @@ impl StellocVault {
             governance_version: gov.version,
         }
         .publish(&env);
+        Self::record_audit(
+            &env,
+            12,
+            0,
+            0,
+            0,
+            &BytesN::from_array(&env, &ZERO_DIGEST),
+        )?;
         Ok(())
     }
 
@@ -746,6 +798,14 @@ impl StellocVault {
             execute_at_ledger,
         }
         .publish(&env);
+        Self::record_audit(
+            &env,
+            13,
+            0,
+            0,
+            0,
+            &BytesN::from_array(&env, &ZERO_DIGEST),
+        )?;
         Ok(execute_at_ledger)
     }
 
@@ -762,6 +822,14 @@ impl StellocVault {
         }
         env.storage().persistent().remove(&key);
         TokenChangeCancelled { token }.publish(&env);
+        Self::record_audit(
+            &env,
+            14,
+            0,
+            0,
+            0,
+            &BytesN::from_array(&env, &ZERO_DIGEST),
+        )?;
         Ok(())
     }
 
@@ -798,6 +866,14 @@ impl StellocVault {
             execute_at_ledger,
         }
         .publish(&env);
+        Self::record_audit(
+            &env,
+            15,
+            id,
+            0,
+            0,
+            &BytesN::from_array(&env, &ZERO_DIGEST),
+        )?;
         Ok(execute_at_ledger)
     }
 
@@ -838,6 +914,14 @@ impl StellocVault {
             recipients: schedule.recipients,
         }
         .publish(&env);
+        Self::record_audit(
+            &env,
+            16,
+            id,
+            0,
+            0,
+            &BytesN::from_array(&env, &ZERO_DIGEST),
+        )?;
         Ok(())
     }
 
@@ -857,6 +941,14 @@ impl StellocVault {
             change_type: 1,
         }
         .publish(&env);
+        Self::record_audit(
+            &env,
+            17,
+            id,
+            0,
+            0,
+            &BytesN::from_array(&env, &ZERO_DIGEST),
+        )?;
         Ok(())
     }
 
@@ -892,6 +984,14 @@ impl StellocVault {
             execute_at_ledger,
         }
         .publish(&env);
+        Self::record_audit(
+            &env,
+            18,
+            id,
+            0,
+            0,
+            &BytesN::from_array(&env, &ZERO_DIGEST),
+        )?;
         Ok(execute_at_ledger)
     }
 
@@ -936,6 +1036,14 @@ impl StellocVault {
             high_value_delay: policy.high_value_delay,
         }
         .publish(&env);
+        Self::record_audit(
+            &env,
+            19,
+            id,
+            0,
+            0,
+            &BytesN::from_array(&env, &ZERO_DIGEST),
+        )?;
         Ok(())
     }
 
@@ -954,6 +1062,14 @@ impl StellocVault {
             change_type: 2,
         }
         .publish(&env);
+        Self::record_audit(
+            &env,
+            20,
+            id,
+            0,
+            0,
+            &BytesN::from_array(&env, &ZERO_DIGEST),
+        )?;
         Ok(())
     }
 
@@ -981,12 +1097,74 @@ impl StellocVault {
         Self::approve_as(env, payment_id, approver)
     }
 
+
+    /// An eligible approver may decline a request without spending any funds.
+    /// Rejection permanently invalidates the payment ID and releases its reservation.
+    pub fn reject_payment(
+        env: Env,
+        payment_id: u64,
+        approver: Address,
+    ) -> Result<(), Error> {
+        Self::bump_instance_ttl(&env);
+        let payment = Self::get_payment(env.clone(), payment_id)?;
+        if payment.executed {
+            return Err(Error::PaymentAlreadyExecuted);
+        }
+        Self::ensure_not_cancelled(&env, payment_id)?;
+        let allocation = Self::get_allocation(env.clone(), payment.allocation_id)?;
+        Self::check_payment_epoch(&env, &payment)?;
+        if env.ledger().sequence() > allocation.expires_at_ledger {
+            return Err(Error::AllocationExpired);
+        }
+        if approver == allocation.owner {
+            return Err(Error::RequesterCannotApprove);
+        }
+        let snapshot = Self::get_payment_approval(&env, payment_id)?;
+        if !snapshot.approvers.contains(&approver) {
+            return Err(Error::ApproverNotAllowed);
+        }
+        approver.require_auth();
+        let mut accounting = Self::get_accounting(&env, payment.allocation_id)?;
+        accounting.reserved = accounting
+            .reserved
+            .checked_sub(payment.amount)
+            .ok_or(Error::BudgetInvariantViolation)?;
+        if payment.approved {
+            accounting.approved = accounting
+                .approved
+                .checked_sub(payment.amount)
+                .ok_or(Error::BudgetInvariantViolation)?;
+        }
+        Self::put_accounting(&env, &allocation, &accounting)?;
+        let key = DataKey::RejectedPayment(payment_id);
+        env.storage().persistent().set(&key, &true);
+        Self::bump_persistent_ttl(&env, &key);
+        PaymentRejectedEvent {
+            payment_id,
+            allocation_id: payment.allocation_id,
+            rejected_by: approver,
+            amount: payment.amount,
+            reference: payment.reference.clone(),
+        }
+        .publish(&env);
+        Self::record_audit(
+            &env,
+            9,
+            payment.allocation_id,
+            payment_id,
+            payment.amount,
+            &payment.reference,
+        )?;
+        Ok(())
+    }
+
     pub fn cancel_payment(env: Env, payment_id: u64) -> Result<(), Error> {
         Self::bump_instance_ttl(&env);
         let payment = Self::get_payment(env.clone(), payment_id)?;
         if payment.executed {
             return Err(Error::PaymentAlreadyExecuted);
         }
+        Self::ensure_not_cancelled(&env, payment_id)?;
         let allocation = Self::get_allocation(env.clone(), payment.allocation_id)?;
         allocation.owner.require_auth();
         Self::check_payment_epoch(&env, &payment)?;
@@ -1070,6 +1248,14 @@ impl StellocVault {
             admin,
         }
         .publish(&env);
+        Self::record_audit(
+            &env,
+            21,
+            0,
+            0,
+            0,
+            &BytesN::from_array(&env, &ZERO_DIGEST),
+        )?;
         Ok(())
     }
 
@@ -1693,6 +1879,11 @@ impl StellocVault {
             Self::bump_persistent_ttl(env, &key);
             return Err(Error::PaymentCancelled);
         }
+        let rejected_key = DataKey::RejectedPayment(id);
+        if env.storage().persistent().has(&rejected_key) {
+            Self::bump_persistent_ttl(env, &rejected_key);
+            return Err(Error::PaymentRejected);
+        }
         Ok(())
     }
 
@@ -2172,6 +2363,50 @@ mod test {
         client.deposit(&allocation_id, &context.owner, &amount);
     }
 
+
+
+    #[test]
+    fn rejected_payments_release_reservations_and_cannot_be_revived() {
+        let context = setup();
+        let vault = StellocVaultClient::new(&context.env, &context.contract_id);
+        create_allocation(&context, 100);
+        deposit_into_allocation(&context, 1, 100);
+        let payment_id = vault.request_payment(
+            &1,
+            &context.recipient,
+            &40,
+            &BytesN::from_array(&context.env, &[95; 32]),
+        );
+        assert_eq!(
+            vault.try_reject_payment(&payment_id, &context.owner),
+            Err(Ok(Error::RequesterCannotApprove))
+        );
+        assert_eq!(
+            vault.try_reject_payment(&payment_id, &context.guardian),
+            Err(Ok(Error::ApproverNotAllowed))
+        );
+        vault.reject_payment(&payment_id, &context.approver);
+        let accounting = vault.get_allocation_accounting(&1);
+        assert_eq!(accounting.reserved, 0);
+        assert_eq!(accounting.approved, 0);
+        assert_eq!(vault.get_allocation(&1).balance, 100);
+        assert_eq!(
+            vault.try_reject_payment(&payment_id, &context.approver),
+            Err(Ok(Error::PaymentRejected))
+        );
+        assert_eq!(
+            vault.try_approve_payment(&payment_id),
+            Err(Ok(Error::PaymentRejected))
+        );
+        assert_eq!(
+            vault.try_cancel_payment(&payment_id),
+            Err(Ok(Error::PaymentRejected))
+        );
+        assert_eq!(
+            vault.try_execute_payment(&payment_id),
+            Err(Ok(Error::PaymentRejected))
+        );
+    }
 
     #[test]
     fn evidence_commitments_are_nonempty_immutable_and_audited() {
