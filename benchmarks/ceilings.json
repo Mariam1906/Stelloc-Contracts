@@ -1,0 +1,30 @@
+{
+  "description": "Provisional fail-closed upper bounds for Soroban native-host regression samples; tighten after first measured successful CI. These are not Testnet network fees.",
+  "wasm_bytes": 262144,
+  "operations": {
+    "create-allocation": {
+      "cpu": 80000000,
+      "memory": 50000000
+    },
+    "deposit": {
+      "cpu": 80000000,
+      "memory": 50000000
+    },
+    "request-payment": {
+      "cpu": 80000000,
+      "memory": 50000000
+    },
+    "approve-payment": {
+      "cpu": 80000000,
+      "memory": 50000000
+    },
+    "execute-payment": {
+      "cpu": 80000000,
+      "memory": 50000000
+    },
+    "max-recipients-allocation": {
+      "cpu": 80000000,
+      "memory": 50000000
+    }
+  }
+}
