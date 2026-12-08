@@ -1,0 +1,64 @@
+name: Signed WASM provenance (manual release candidate)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  STELLAR_CLI_VERSION: 30.0.1
+  STELLAR_CLI_ARCHIVE_SHA256: 48c70074020e09af0a3ebbd2bf62d53c9aec47935e49a112d3cd90fb4e37658f
+
+jobs:
+  sign-provenance:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
+        with:
+          toolchain: 1.100.1
+          targets: wasm32v1-none
+          components: rustfmt,clippy
+      - name: Install checksum-verified Stellar CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="stellar-cli-${STELLAR_CLI_VERSION}-x86_64-unknown-linux-gnu.tar.gz"
+          curl -fLsS "https://github.com/stellar/stellar-cli/releases/download/v${STELLAR_CLI_VERSION}/${archive}" -o "/tmp/${archive}"
+          echo "${STELLAR_CLI_ARCHIVE_SHA256}  /tmp/${archive}" | sha256sum -c --strict
+          mkdir /tmp/stellar-release-cli
+          tar xzf "/tmp/${archive}" -C /tmp/stellar-release-cli
+          sudo install -m 0755 /tmp/stellar-release-cli/stellar /usr/local/bin/stellar
+      - name: Verify candidate source and compile exact WASM
+        shell: pwsh
+        run: ./scripts/verify-candidate.ps1
+      - name: Enforce dependency and Wasm inspection gates
+        run: |
+          python3 scripts/security-gate.py
+          python3 scripts/inspect_wasm.py --wasm target/wasm32v1-none/release/stelloc_contracts.wasm
+      - name: Produce exact SHA and CycloneDX inventory
+        run: |
+          python3 scripts/provenance.py --wasm target/wasm32v1-none/release/stelloc_contracts.wasm --out artifacts/provenance.json --sbom artifacts/sbom.cdx.json
+          python3 scripts/provenance.py --verify --wasm target/wasm32v1-none/release/stelloc_contracts.wasm --out artifacts/provenance.json --sbom artifacts/sbom.cdx.json
+      - name: Sign GitHub OIDC/Sigstore build provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: target/wasm32v1-none/release/stelloc_contracts.wasm
+      - name: Retain signed candidate inputs and verification metadata
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: signed-stelloc-testnet-candidate-${{ github.sha }}
+          retention-days: 90
+          if-no-files-found: error
+          path: |
+            target/wasm32v1-none/release/stelloc_contracts.wasm
+            artifacts/provenance.json
+            artifacts/sbom.cdx.json
