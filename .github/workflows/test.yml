@@ -51,6 +51,12 @@ jobs:
           python3 scripts/check-benchmarks.py \
             --log /tmp/stelloc-resource-bench.log \
             --wasm target/wasm32v1-none/release/stelloc_contracts.wasm
+      - name: Generate deterministic source and Wasm candidate provenance and SBOM
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/provenance.py --wasm target/wasm32v1-none/release/stelloc_contracts.wasm --out artifacts/provenance.json --sbom artifacts/sbom.cdx.json
+          python3 scripts/provenance.py --verify --wasm target/wasm32v1-none/release/stelloc_contracts.wasm --out artifacts/provenance.json --sbom artifacts/sbom.cdx.json
       - name: Publish the unreviewed candidate Wasm (not for Mainnet)
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -58,8 +64,10 @@ jobs:
           path: |
             target/wasm32v1-none/release/stelloc_contracts.wasm
             docs/security/independent-audit-gate.md
+            artifacts/provenance.json
+            artifacts/sbom.cdx.json
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 90
 
   dependency-audit:
     runs-on: ubuntu-latest
@@ -75,8 +83,14 @@ jobs:
           toolchain: 1.100.1
       - name: Install cargo-audit
         run: cargo +1.100.1 install cargo-audit --locked --version 0.23.0
-      - name: Check advisories with documented exception policy
+      - name: Check unexpired advisory exceptions and lock integrity
+        run: python3 scripts/security-gate.py
+      - name: Check all dependency security advisories
         run: cargo audit
+      - name: Install locked cargo-deny license and source scanner
+        run: cargo +1.100.1 install cargo-deny --locked --version 0.18.9
+      - name: Deny disallowed dependency licenses and sources
+        run: cargo deny --locked check licenses sources
   audit-fixtures:
     runs-on: ubuntu-latest
     steps:
@@ -85,6 +99,7 @@ jobs:
         run: |
           python3 scripts/verify_audit.py fixtures/audit-v1.json
           python3 -m unittest discover -s tests -v
+          if python3 scripts/mainnet-gate.py --file release/mainnet-evidence.template.json; then echo 'ERROR: Mainnet NO-GO policy bypassed'; exit 1; fi
 
   fuzz-invariants:
     runs-on: ubuntu-latest
@@ -108,3 +123,30 @@ jobs:
           toolchain: 1.100.1
       - name: Mutation-test financial guards against real regression tests
         run: python3 scripts/check-mutations.py
+
+  secret-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - name: Install pinned Gitleaks scanner
+        shell: bash
+        run: |
+          set -euo pipefail
+          ver=8.24.3
+          curl -fLsS "https://github.com/gitleaks/gitleaks/releases/download/v${ver}/gitleaks_${ver}_linux_x64.tar.gz" -o /tmp/gitleaks.tar.gz
+          mkdir -p /tmp/gitleaks
+          tar -xzf /tmp/gitleaks.tar.gz -C /tmp/gitleaks gitleaks
+          sudo install -m 0755 /tmp/gitleaks/gitleaks /usr/local/bin/gitleaks
+      - name: Scan full Git history and tracked worktree
+        run: |
+          gitleaks git --no-banner --exit-code 1 --redact --report-format json --report-path /tmp/gitleaks-report.json
+      - name: Retain redacted scan metadata
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: stelloc-secret-scan-${{ github.sha }}
+          path: /tmp/gitleaks-report.json
+          if-no-files-found: ignore
+          retention-days: 90
