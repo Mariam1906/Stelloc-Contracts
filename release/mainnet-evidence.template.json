@@ -2,6 +2,7 @@
   "schema_version": 1,
   "network": "mainnet",
   "decision": "NO-GO",
+  "release_owner": null,
   "source_commit": null,
   "wasm_sha256": null,
   "evidence": {
