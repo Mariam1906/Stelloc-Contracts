@@ -4686,7 +4686,15 @@ mod test {
             operation();
             let cpu = c.env.cost_estimate().budget().cpu_instruction_cost();
             let memory = c.env.cost_estimate().budget().memory_bytes_cost();
-            std::println!("BENCH|{}|{}|{}", name, cpu, memory);
+            let resources = c.env.cost_estimate().resources();
+            let estimated_fee = c.env.cost_estimate().fee().total;
+            std::println!(
+                "BENCH|{}|{}|{}|{}|{}|{}|{}|{}|{}",
+                name, cpu, memory,
+                resources.memory_read_entries, resources.write_entries,
+                resources.disk_read_bytes, resources.write_bytes,
+                resources.contract_events_size_bytes, estimated_fee,
+            );
             assert!(cpu > 0, "unmetered benchmark {}", name);
             assert!(cpu < 100_000_000, "CPU budget exceeded in {}", name);
             assert!(memory < 64_000_000, "memory budget exceeded in {}", name);
