@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "exceptions": [
+    {
+      "advisory_id": "RUSTSEC-2026-0387",
+      "owner": "Stellocation security maintainer",
+      "approved_by": "Maintainer security-review policy (re-review required before expiry)",
+      "justification": "crypto-bigint 0.5.5 remains host-only via Soroban test dependencies; affected timing path is not included in the wasm target",
+      "reachability_evidence": "docs/security/dependency-advisories.md; cargo tree --target wasm32v1-none -e normal -i crypto-bigint@0.5.5",
+      "wasm_absent": true,
+      "expires_on": "2027-01-31"
+    },
+    {
+      "advisory_id": "RUSTSEC-2026-0620",
+      "owner": "Stellocation security maintainer",
+      "approved_by": "Maintainer security-review policy (re-review required before expiry)",
+      "justification": "curve25519-dalek 4.1.3 is host-only and the vulnerable AVX-512 backend is not enabled",
+      "reachability_evidence": "docs/security/dependency-advisories.md; cargo tree --target wasm32v1-none -e normal -i curve25519-dalek@4.1.3",
+      "wasm_absent": true,
+      "expires_on": "2027-01-31"
+    }
+  ]
+}
