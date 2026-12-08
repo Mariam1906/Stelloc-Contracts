@@ -1,0 +1,66 @@
+{
+  "description": "Reviewed CI-measured Soroban native-host regression caps with 30% headroom on historical fee estimates. Not real Testnet fee quotes. Record detailed baselines in docs/testing/resource-benchmarks.md.",
+  "wasm_bytes": 262144,
+  "operations": {
+    "create-allocation": {
+      "cpu": 80000000,
+      "memory": 50000000,
+      "memory_read_entries": 120,
+      "write_entries": 80,
+      "disk_read_bytes": 200000,
+      "write_bytes": 200000,
+      "contract_events_size_bytes": 100000,
+      "estimated_fee_stroops": 141485000
+    },
+    "deposit": {
+      "cpu": 80000000,
+      "memory": 50000000,
+      "memory_read_entries": 120,
+      "write_entries": 80,
+      "disk_read_bytes": 200000,
+      "write_bytes": 200000,
+      "contract_events_size_bytes": 100000,
+      "estimated_fee_stroops": 4368000
+    },
+    "request-payment": {
+      "cpu": 80000000,
+      "memory": 50000000,
+      "memory_read_entries": 120,
+      "write_entries": 80,
+      "disk_read_bytes": 200000,
+      "write_bytes": 200000,
+      "contract_events_size_bytes": 100000,
+      "estimated_fee_stroops": 66174000
+    },
+    "approve-payment": {
+      "cpu": 80000000,
+      "memory": 50000000,
+      "memory_read_entries": 120,
+      "write_entries": 80,
+      "disk_read_bytes": 200000,
+      "write_bytes": 200000,
+      "contract_events_size_bytes": 100000,
+      "estimated_fee_stroops": 6053000
+    },
+    "execute-payment": {
+      "cpu": 80000000,
+      "memory": 50000000,
+      "memory_read_entries": 120,
+      "write_entries": 80,
+      "disk_read_bytes": 200000,
+      "write_bytes": 200000,
+      "contract_events_size_bytes": 100000,
+      "estimated_fee_stroops": 1503000
+    },
+    "max-recipients-allocation": {
+      "cpu": 80000000,
+      "memory": 50000000,
+      "memory_read_entries": 120,
+      "write_entries": 80,
+      "disk_read_bytes": 200000,
+      "write_bytes": 200000,
+      "contract_events_size_bytes": 100000,
+      "estimated_fee_stroops": 296504000
+    }
+  }
+}

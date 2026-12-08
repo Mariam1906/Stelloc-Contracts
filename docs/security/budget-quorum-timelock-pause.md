@@ -30,7 +30,7 @@ New requests use `available`, while execution revalidates the existing reservati
 
 The allowlist contains between one and 50 distinct `Address` values. Its contents cannot include the allocation owner, the allocation approver, or the vault's own contract address. Duplicate entries are rejected at creation and update. Matching uses exact `Address` membership, never string prefixes or case folding.
 
-Updates replace the entire set, are authorized by the current allocation owner **and** independent approver, and may not be scheduled/applied while any funds are reserved by pending payments. After a ten-ledger review delay, both actors must authorize the update again. Applying an update emits `RecipientsChanged` with the resulting version and complete new set. The same two actors can cancel a scheduled update, which emits `AllocationPolicyChangeCancelled` (type 1).
+Updates replace the entire set, are authorized by the current allocation owner **and** independent approver, and may not be scheduled/applied while any funds are reserved by pending payments. After a ten-ledger review delay, both actors must authorize the update again. Applying an update emits `RecipientsChanged` with the resulting version and complete new set. The same two actors can cancel a scheduled update, which emits `PolicyChangeCancelled` (type 1).
 
 ## #17 — Per-allocation approval quorum and prospective policy versioning
 
