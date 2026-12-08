@@ -1,0 +1,33 @@
+name: Temporary Rustfmt final security suite
+on:
+  push:
+    branches:
+      - feat/issues-30-34-auth-governance-mutation-benchmarks
+permissions:
+  contents: write
+jobs:
+  rustfmt:
+    if: github.repository == 'Mariam1906/Stelloc-Contracts'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feat/issues-30-34-auth-governance-mutation-benchmarks
+          persist-credentials: true
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
+        with:
+          toolchain: 1.100.1
+          components: rustfmt
+      - name: Apply pinned Rustfmt
+        run: |
+          cargo fmt --all
+          cargo fmt --all -- --check
+      - name: Commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add src/lib.rs
+          if ! git diff --cached --quiet; then
+            git commit -m "style: rustfmt comprehensive privileged-method tests"
+            git push origin HEAD:feat/issues-30-34-auth-governance-mutation-benchmarks
+          fi
