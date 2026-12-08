@@ -4168,12 +4168,14 @@ mod test {
         context.env.ledger().set_sequence_number(21);
 
         assert_eq!(vault.reclaim_expired(&1), 100);
+        // This must be captured immediately: SDK 30 exposes only the previous
+        // invocation's events, and subsequent balance/getters overwrite them.
+        assert!(!context.env.events().all().events().is_empty());
         assert!(context.env.auths().is_empty());
         assert_eq!(token.balance(&context.refund_address), 100);
         assert_eq!(vault.get_allocation_accounting(&1).reserved, 0);
         assert_eq!(vault.get_allocation_state(&1), AllocationState::Refunded);
-        // Events::all() in SDK 30 reports the last invocation, not cumulative events.
-        assert!(!context.env.events().all().events().is_empty());
+
         assert_eq!(
             vault.try_execute_payment(&pending),
             Err(Ok(Error::PaymentNotApproved))
