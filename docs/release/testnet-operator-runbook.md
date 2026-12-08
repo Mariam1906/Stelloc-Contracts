@@ -36,3 +36,9 @@ For each changing method, inspect the current ABI (`stellar contract invoke --he
 If any hash, signer, initialization, token authorization or readback is wrong: **stop**. Do not modify the old contract, transfer liabilities or claim Mainnet readiness. Deploy a new isolated candidate only after corrective review. Restore backend/frontend routing to the previous approved contract ID, but note that this restores **routing only**; it cannot reverse on-chain payments. Monitor and reconcile balances locked on old vaults until expiry/refund or authorized settlement.
 
 Operator reproducibility for this exact branch, contract ID and hash is **PENDING** until a separate person executes and submits the public record.
+
+## Machine-check public deployment evidence
+
+After a real independent operator has captured the deployed digest, network details and transaction hashes, create a **new** public JSON record with `kind: "deployment"`, canonical `network_passphrase`, `source_commit`, `wasm_sha256`, `deployed_wasm_sha256`, `contract_id`, `recorded_utc`, `public_evidence_url`, `operator`, `independent_observer`, `upload_tx`, `deploy_tx`, `initialize_tx`, `smoke_tx`, `deployer_public_key`, `deployment_ledger`, and four booleans `governance_initialized`, `token_policy_verified`, `allocation_readback_matches`, `allocation_event_verified`.
+
+Run `python3 scripts/validate_testnet_evidence.py --file docs/deployments/deployment-YYYY-MM-DD.json --kind deployment --source <COMMIT> --wasm-sha256 <WASM_SHA256>`. The machine gate checks formatting, consistency and missing fields, not the truth of the on-chain records. A second human must verify all hashes and event/transaction links on Testnet. None are provided for this contribution.
