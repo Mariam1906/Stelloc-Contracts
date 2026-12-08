@@ -51,6 +51,10 @@ def check_lockfile(path, allowed):
     audit=tomllib.loads((ROOT/".cargo/audit.toml").read_text(encoding="utf-8"))
     actual=set(audit["advisories"].get("ignore",[]))
     if actual != allowed:raise ValueError(f"exception mismatch policy vs audit.toml: {sorted(actual^allowed)}")
+    deny=tomllib.loads((ROOT/"deny.toml").read_text(encoding="utf-8"))
+    other=set(deny.get("advisories",{}).get("ignore",[]))
+    if other != allowed:raise ValueError(f"exception mismatch policy vs deny.toml: {sorted(other^allowed)}")
+
     return len(seen)
 
 def check_license_metadata(path):
