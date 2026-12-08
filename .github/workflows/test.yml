@@ -47,6 +47,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 scripts/check-immutable.py
+          python3 scripts/inspect_wasm.py --wasm target/wasm32v1-none/release/stelloc_contracts.wasm
           cargo test --locked --lib resource_metered_allocation_payment_and_worst_case_policy -- --nocapture | tee /tmp/stelloc-resource-bench.log
           python3 scripts/check-benchmarks.py \
             --log /tmp/stelloc-resource-bench.log \
