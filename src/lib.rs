@@ -4465,4 +4465,165 @@ mod test {
         assert_eq!(token.balance(&context.refund_address), 80);
     }
 
+
+    // Issues #30–#31: explicit authorization proofs (not mock_all_auths alone).
+    #[test]
+    fn scoped_authorization_rejects_impersonation_and_argument_substitution() {
+        use soroban_sdk::{testutils::{MockAuth, MockAuthInvoke}, IntoVal};
+        let c = setup();
+        let vault = StellocVaultClient::new(&c.env, &c.contract_id);
+        let policy = AllocationPolicy {
+            id: 201, owner: c.owner.clone(), approver: c.approver.clone(),
+            refund_address: c.refund_address.clone(), token: c.token.clone(),
+            per_payment_limit: 100, expires_at_ledger: 500,
+            allowed_recipients: Vec::from_array(&c.env, [c.recipient.clone()]),
+        };
+        // Neither no signature nor a valid signature for a different principal
+        // can satisfy the exact root invocation.
+        assert!(vault.mock_auths(&[]).try_create_allocation(&policy).is_err());
+        let foreign = Address::generate(&c.env);
+        assert!(vault.mock_auths(&[MockAuth {
+            address: &foreign,
+            invoke: &MockAuthInvoke {
+                contract: &c.contract_id, fn_name: "create_allocation",
+                args: (&policy,).into_val(&c.env), sub_invokes: &[],
+            },
+        }]).try_create_allocation(&policy).is_err());
+        assert!(vault.try_get_allocation(&201).is_err());
+
+        vault.mock_auths(&[MockAuth {
+            address: &c.owner,
+            invoke: &MockAuthInvoke {
+                contract: &c.contract_id, fn_name: "create_allocation",
+                args: (&policy,).into_val(&c.env), sub_invokes: &[],
+            },
+        }]).create_allocation(&policy);
+        assert_eq!(vault.get_allocation(&201).per_payment_limit, 100);
+
+        let mut changed = policy.clone();
+        changed.id = 202;
+        changed.per_payment_limit = 99;
+        // A signature scoped to an earlier invocation cannot authorize changed
+        // recipient, ID, limit, signer or contract arguments.
+        assert!(vault.mock_auths(&[MockAuth {
+            address: &c.owner,
+            invoke: &MockAuthInvoke {
+                contract: &c.contract_id, fn_name: "create_allocation",
+                args: (&policy,).into_val(&c.env), sub_invokes: &[],
+            },
+        }]).try_create_allocation(&changed).is_err());
+        assert!(vault.try_get_allocation(&202).is_err());
+    }
+
+    #[test]
+    fn governance_requires_authentication_of_each_independent_quorum_signer() {
+        use soroban_sdk::{testutils::{MockAuth, MockAuthInvoke}, IntoVal};
+        let c = setup();
+        let vault = StellocVaultClient::new(&c.env, &c.contract_id);
+        let approvals = quorum(&c);
+        let invoke = MockAuthInvoke {
+            contract: &c.contract_id, fn_name: "emergency_pause",
+            args: (&approvals,).into_val(&c.env), sub_invokes: &[],
+        };
+        assert!(vault.mock_auths(&[MockAuth {
+            address: &c.owner, invoke: &invoke,
+        }]).try_emergency_pause(&approvals).is_err());
+        assert!(!vault.vault_paused());
+        vault.mock_auths(&[
+            MockAuth { address: &c.owner, invoke: &invoke },
+            MockAuth { address: &c.guardian, invoke: &invoke },
+        ]).emergency_pause(&approvals);
+        assert!(vault.vault_paused());
+        let signer_roots = c.env.auths();
+        assert!(signer_roots.iter().any(|(actor, _)| actor == &c.owner));
+        assert!(signer_roots.iter().any(|(actor, _)| actor == &c.guardian));
+    }
+
+    #[test]
+    fn requester_cannot_sign_as_payment_approver() {
+        use soroban_sdk::{testutils::{MockAuth, MockAuthInvoke}, IntoVal};
+        let c = setup();
+        let vault = StellocVaultClient::new(&c.env, &c.contract_id);
+        create_allocation(&c, 100);
+        deposit_into_allocation(&c, 1, 80);
+        let payment = vault.request_payment(
+            &1, &c.recipient, &25, &BytesN::from_array(&c.env, &[51; 32]),
+        );
+        let invoke = MockAuthInvoke {
+            contract: &c.contract_id, fn_name: "approve_payment",
+            args: (&payment,).into_val(&c.env), sub_invokes: &[],
+        };
+        assert!(vault.mock_auths(&[]).try_approve_payment(&payment).is_err());
+        assert!(vault.mock_auths(&[MockAuth {
+            address: &c.owner, invoke: &invoke,
+        }]).try_approve_payment(&payment).is_err());
+        assert!(!vault.get_payment(&payment).approved);
+        vault.mock_auths(&[MockAuth {
+            address: &c.approver, invoke: &invoke,
+        }]).approve_payment(&payment);
+        assert!(vault.get_payment(&payment).approved);
+    }
+
+    #[test]
+    fn allocation_policy_change_auth_requires_owner_and_separate_approver() {
+        use soroban_sdk::{testutils::{MockAuth, MockAuthInvoke}, IntoVal};
+        let c = setup();
+        let vault = StellocVaultClient::new(&c.env, &c.contract_id);
+        create_allocation(&c, 100);
+        let recipients = Vec::from_array(&c.env, [Address::generate(&c.env)]);
+        let invoke = MockAuthInvoke {
+            contract: &c.contract_id, fn_name: "schedule_recipient_change",
+            args: (&1_u64, &recipients).into_val(&c.env), sub_invokes: &[],
+        };
+        assert!(vault.mock_auths(&[MockAuth {
+            address: &c.owner, invoke: &invoke,
+        }]).try_schedule_recipient_change(&1, &recipients).is_err());
+        assert!(vault.mock_auths(&[MockAuth {
+            address: &c.approver, invoke: &invoke,
+        }]).try_schedule_recipient_change(&1, &recipients).is_err());
+        let scheduled = vault.mock_auths(&[
+            MockAuth { address: &c.owner, invoke: &invoke },
+            MockAuth { address: &c.approver, invoke: &invoke },
+        ]).schedule_recipient_change(&1, &recipients);
+        assert!(scheduled >= c.env.ledger().sequence() + MIN_GOVERNANCE_DELAY);
+    }
+
+    // #34: Native-host CPU/memory benchmarks are regression signals only:
+    // actual Wasm resources, footprint and transaction fees require RPC simulation.
+    #[test]
+    fn resource_metered_allocation_payment_and_worst_case_policy() {
+        let c = setup();
+        let vault = StellocVaultClient::new(&c.env, &c.contract_id);
+        let mut sample = |name: &str, operation: &mut dyn FnMut()| {
+            c.env.cost_estimate().budget().reset_tracker();
+            operation();
+            let cpu = c.env.cost_estimate().budget().cpu_instruction_cost();
+            let memory = c.env.cost_estimate().budget().memory_bytes_cost();
+            std::println!("BENCH|{}|{}|{}", name, cpu, memory);
+            assert!(cpu > 0, "unmetered benchmark {}", name);
+            assert!(cpu < 100_000_000, "CPU budget exceeded in {}", name);
+            assert!(memory < 64_000_000, "memory budget exceeded in {}", name);
+        };
+        sample("create-allocation", &mut || create_allocation(&c, 100));
+        sample("deposit", &mut || deposit_into_allocation(&c, 1, 100));
+        let mut payment = 0_u64;
+        sample("request-payment", &mut || {
+            payment = vault.request_payment(
+                &1, &c.recipient, &25, &BytesN::from_array(&c.env, &[52; 32]),
+            );
+        });
+        sample("approve-payment", &mut || vault.approve_payment(&payment));
+        sample("execute-payment", &mut || vault.execute_payment(&payment));
+        let mut recipients = Vec::new(&c.env);
+        for _ in 0..MAX_ALLOWED_RECIPIENTS {
+            recipients.push_back(Address::generate(&c.env));
+        }
+        let policy = AllocationPolicy {
+            id: 202, owner: c.owner.clone(), approver: c.approver.clone(),
+            refund_address: c.refund_address.clone(), token: c.token.clone(),
+            per_payment_limit: 100, expires_at_ledger: 500,
+            allowed_recipients: recipients,
+        };
+        sample("max-recipients-allocation", &mut || vault.create_allocation(&policy));
+    }
 }
