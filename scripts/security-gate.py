@@ -32,10 +32,6 @@ def check_exceptions(path, today):
             raise ValueError(f"{key}: exception exceeds 90-day maximum")
         if not row.get("wasm_absent",False):
             raise ValueError(f"{key}: exception not restricted to host-only dependency")
-        if "Maintainer security-review policy (re-review required before expiry)" == row["approved_by"]:
-            # Existing exception remains subject to fresh human sign-off.
-            # This synthetic wording is not an actual person's attestation.
-            pass
     return ids
 
 def check_lockfile(path, allowed):
