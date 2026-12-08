@@ -1,6 +1,6 @@
 # Contract public-method and assurance test matrix (#28–#29)
 
-Toolchain is locked by `rust-toolchain.toml` (Rust 1.100.1), `Cargo.lock`, and `soroban-sdk=30.0.0`. The original 49 unit tests are retained. The additional tests are `evidence_commitments_are_nonempty_immutable_and_audited` and `generated_action_sequences_preserve_budget_and_token_invariants`.
+Toolchain is locked by `rust-toolchain.toml` (Rust 1.100.1), `Cargo.lock`, and `soroban-sdk=30.0.0`. The original 49 unit tests are retained. The additional tests are `evidence_commitments_are_nonempty_immutable_and_audited`, `rejected_payments_release_reservations_and_cannot_be_revived`, and `generated_action_sequences_preserve_budget_and_token_invariants`.
 
 | Public method(s) | Test focus |
 | --- | --- |
@@ -15,7 +15,7 @@ Toolchain is locked by `rust-toolchain.toml` (Rust 1.100.1), `Cargo.lock`, and `
 | `deposit` | token authorization, exact transfer, overflow, unexpected token behavior |
 | `request_payment`, `get_payment`, `get_payment_approvals` | limits, funded balance, invalid recipients, empty evidence, immutable commitment |
 | `approve_payment`, `approve_payment_by` | owner cannot self-approve, approver quorum, duplicate approval, period boundary |
-| `execute_payment`, `cancel_payment`, `reclaim_expired` | no double payout, cancel releases reservation, exact irreversible refund |
+| `execute_payment`, `reject_payment`, `cancel_payment`, `reclaim_expired` | no double payout, cancel releases reservation, exact irreversible refund |
 | `get_audit_checkpoint` | per-allocation ordering, digests advance for successful actions but not rejected requests |
 
 ## Deterministic stateful fuzzing

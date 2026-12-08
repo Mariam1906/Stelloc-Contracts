@@ -2,7 +2,7 @@
 
 ## Evidence format and trust boundary
 
-`request_payment` continues accepting a **32-byte digest only**, and rejects the all-zero value. It never accepts a URL, ciphertext, human name, email, file body or unbounded arbitrary text as a reference. The recorded digest and amount are immutable through the existing payment lifecycle; the contract exposes no evidence-edit endpoint.
+`request_payment` continues accepting a **32-byte digest only**, and rejects the all-zero value. It never accepts a URL, ciphertext, human name, email, file body or unbounded arbitrary text as a reference. The recorded digest and amount are immutable through the existing payment lifecycle; the contract exposes no evidence-edit endpoint. `reject_payment` requires a current, authorized approver and permanently releases the payment reservation with a typed rejection event.
 
 Create the digest off-chain, e.g. `SHA256("STELLOC/EVIDENCE/V1" || 0x00 || canonical_private_document)`, using a controlled canonical encoding. Preserve the private evidence in a separately access-controlled system; never submit it directly to a public transaction or event. If an attacker intentionally passes 32 bytes of sensitive plaintext, the contract **cannot cryptographically prove** that the input was properly hashed. Client-side validation and review are still necessary. Avoid short low-entropy evidence, which can be recovered by dictionary guessing; a private random nonce or high-entropy commitment may be necessary.
 

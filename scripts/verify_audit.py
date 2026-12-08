@@ -22,7 +22,7 @@ FIELDS = {
 def digest_hex(event: dict) -> str:
     if set(event) != FIELDS:
         raise ValueError("unsupported/missing audit fields")
-    if event["schema_version"] != 1 or event["event_kind"] not in range(1, 9):
+    if event["schema_version"] != 1 or event["event_kind"] not in range(1, 22):
         raise ValueError("unknown schema version or audit event kind")
     try:
         integer_fields = (

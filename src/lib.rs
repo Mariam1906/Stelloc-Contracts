@@ -1164,7 +1164,13 @@ impl StellocVault {
         if payment.executed {
             return Err(Error::PaymentAlreadyExecuted);
         }
-        Self::ensure_not_cancelled(&env, payment_id)?;
+        if env
+            .storage()
+            .persistent()
+            .has(&DataKey::RejectedPayment(payment_id))
+        {
+            return Err(Error::PaymentRejected);
+        }
         let allocation = Self::get_allocation(env.clone(), payment.allocation_id)?;
         allocation.owner.require_auth();
         Self::check_payment_epoch(&env, &payment)?;
