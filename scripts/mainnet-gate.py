@@ -53,6 +53,8 @@ def check(record):
         raise ValueError("NO-GO: simulated fee exceeds treasury-approved limit")
     if evidence["governance"]["independent_reviewer"] == evidence["legal"]["signer"]:
         raise ValueError("NO-GO: peer approval must not be self-attested")
+    if evidence["governance"]["independent_reviewer"] == evidence["treasury"]["signer"]:
+        raise ValueError("NO-GO: peer and treasury sign-off must be independent")
     for k in ("source_commit","wasm_sha256"):
         if record.get(k)!=art[k]:raise ValueError(f"NO-GO: top-level {k} mismatch")
     return "PASS evidence schema and cross-hash consistency; external signatures and actual reviewer identities require separate validation"
