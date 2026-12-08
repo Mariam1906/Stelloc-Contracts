@@ -186,6 +186,12 @@ Security-focused [authorization scenarios and mutation coverage](docs/testing/ad
 
 The [reproducible resource gate](docs/testing/resource-benchmarks.md) samples Soroban native-host CPU and memory for six operations and bounds compiled Wasm size. **These are not RPC resource fees**: actual ledger reads/writes, transaction size, rent and costs need live Testnet simulation of the exact candidate and separate recorded evidence. Current `release/manifest.json` is historical and must not be mistaken for approval of the new code.
 
+## Release supply-chain and Testnet assurance (#35–#39)
+
+The [security supply-chain gate](scripts/security-gate.py) verifies locked dependency integrity and time-bounded exception policy, while CI runs RustSec, license/source auditing, history secret scanning, formatting/Clippy, regression tests and Wasm checks. Read the [provenance and independent rebuild procedure](docs/release/reproducible-provenance.md), [Testnet operator runbook](docs/release/testnet-operator-runbook.md), [incident drill matrix](docs/release/incident-rehearsal.md), and [Mainnet release attestation rules](docs/release/mainnet-attestation.md).
+
+**No release authority is implied by CI.** The candidate provenance and CycloneDX SBOM remain unsigned until a trusted release signer attests to them. Testnet rehearsals, independent rebuild, legal and treasury sign-off, application hash verification and the external audit are separate required evidence. Mainnet remains **NO-GO**.
+
 ## Contributing
 
 Contributions are welcome. Choose an issue in this repository, discuss scope with maintainers, fork the repository and create a focused branch. Run the quality commands above before opening a pull request. Include a summary, test evidence and any integration or configuration impact. Never commit secrets, wallet keys or production credentials. Report suspected vulnerabilities privately to the maintainers rather than publishing exploit details.
