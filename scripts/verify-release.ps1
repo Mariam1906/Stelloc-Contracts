@@ -89,6 +89,16 @@ try {
     }
 
     if ($Network -eq "mainnet") {
+        # Complete artifact identity and release decision are separate gates.
+        # An incomplete template is ALWAYS NO-GO; do not use CI success as approval.
+        $evidencePath = Join-Path $repositoryRoot "release/mainnet-evidence.json"
+        if (-not (Test-Path -LiteralPath $evidencePath)) {
+            throw "NO-GO: missing release/mainnet-evidence.json with signed external approvals."
+        }
+        python3 "$PSScriptRoot/mainnet-gate.py" --file $evidencePath
+        if ($LASTEXITCODE -ne 0) {
+            throw "NO-GO: release attestation, cost, operations or applications do not match."
+        }
         & "$PSScriptRoot/verify-audit-attestation.ps1" -ManifestPath "$repositoryRoot/release/manifest.json"
         if ($LASTEXITCODE -ne 0) {
             throw "NO-GO: independent audit attestation failed."
