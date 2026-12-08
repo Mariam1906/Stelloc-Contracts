@@ -4564,6 +4564,86 @@ mod test {
         assert!(scheduled >= c.env.ledger().sequence() + MIN_GOVERNANCE_DELAY);
     }
 
+    /// Every signer-protected entry point must reject a properly formed invocation
+    /// when no matching Soroban authorization entry has been supplied.
+    /// The nested Err(Err(_)) checks distinguish host auth failures from a
+    /// predictable business-rule Err(Ok(Error::...)) on invalid inputs.
+    #[test]
+    fn privileged_entrypoints_are_not_publicly_invokable() {
+        macro_rules! denied {
+            ($call:expr) => {
+                assert!(
+                    matches!($call, Err(Err(_))),
+                    "a privileged method accepted missing auth or failed for another reason"
+                );
+            };
+        }
+        // Bootstrap and initial configuration on an otherwise empty vault.
+        let env = Env::default();
+        env.mock_all_auths();
+        let contract_id = env.register(StellocVault, ());
+        let vault = StellocVaultClient::new(&env, &contract_id);
+        let admin = Address::generate(&env);
+        let guardian = Address::generate(&env);
+        denied!(vault.mock_auths(&[]).try_initialize(&admin));
+        vault.initialize(&admin);
+        let signers = Vec::from_array(&env, [admin.clone(), guardian]);
+        denied!(vault.mock_auths(&[]).try_configure_governance(&signers, &2));
+
+        let c = setup();
+        let vault = StellocVaultClient::new(&c.env, &c.contract_id);
+        create_allocation(&c, 100);
+        deposit_into_allocation(&c, 1, 75);
+        let payment = vault.request_payment(
+            &1, &c.recipient, &25, &BytesN::from_array(&c.env, &[63; 32]),
+        );
+        // A second empty allocation enables checking the close authority.
+        create_allocation_with_expiry(&c, 2, 50, 500);
+        let new_owner = Address::generate(&c.env);
+        let new_approver = Address::generate(&c.env);
+        let next_recipients = Vec::from_array(&c.env, [Address::generate(&c.env)]);
+        let next_policy = vault.get_approval_policy_for(&1);
+        let signers = quorum(&c);
+
+        denied!(vault.mock_auths(&[]).try_rotate_governance(&signers, &2, &signers));
+        denied!(vault.mock_auths(&[]).try_rotate_allocation_roles(&1, &new_owner, &new_approver, &signers));
+        denied!(vault.mock_auths(&[]).try_pause_allocation(&1, &signers));
+        denied!(vault.mock_auths(&[]).try_resume_allocation(&1, &signers));
+        denied!(vault.mock_auths(&[]).try_close_allocation(&2));
+        denied!(vault.mock_auths(&[]).try_emergency_pause(&signers));
+        denied!(vault.mock_auths(&[]).try_emergency_unpause(&signers));
+
+        denied!(vault.mock_auths(&[]).try_schedule_token_change(&c.token, &false, &signers));
+        denied!(vault.mock_auths(&[]).try_cancel_token_change(&c.token, &signers));
+        denied!(vault.mock_auths(&[]).try_set_token_allowed(&c.token, &false, &signers));
+        denied!(vault.mock_auths(&[]).try_schedule_recipient_change(&1, &next_recipients));
+        denied!(vault.mock_auths(&[]).try_apply_recipient_change(&1));
+        denied!(vault.mock_auths(&[]).try_cancel_recipient_change(&1));
+        denied!(vault.mock_auths(&[]).try_schedule_approval_policy(&1, &next_policy));
+        denied!(vault.mock_auths(&[]).try_apply_approval_policy(&1));
+        denied!(vault.mock_auths(&[]).try_cancel_approval_policy(&1));
+
+        let policy = AllocationPolicy {
+            id: 3, owner: c.owner.clone(), approver: c.approver.clone(),
+            refund_address: c.refund_address.clone(), token: c.token.clone(),
+            per_payment_limit: 80, expires_at_ledger: 500,
+            allowed_recipients: Vec::from_array(&c.env, [c.recipient.clone()]),
+        };
+        denied!(vault.mock_auths(&[]).try_create_allocation(&policy));
+        denied!(vault.mock_auths(&[]).try_deposit(&1, &c.owner, &1));
+        denied!(vault.mock_auths(&[]).try_request_payment(
+            &1, &c.recipient, &1, &BytesN::from_array(&c.env, &[64; 32]),
+        ));
+        denied!(vault.mock_auths(&[]).try_approve_payment(&payment));
+        denied!(vault.mock_auths(&[]).try_approve_payment_by(&payment, &c.approver));
+        denied!(vault.mock_auths(&[]).try_reject_payment(&payment, &c.approver));
+        denied!(vault.mock_auths(&[]).try_cancel_payment(&payment));
+        // Public reads, keeper sync, settlement and expiry recovery are
+        // intentionally not asserted to require signatures.
+        assert!(!vault.get_payment(&payment).approved);
+        assert_eq!(vault.get_allocation(&1).balance, 75);
+    }
+
     // #34: Native-host CPU/memory benchmarks are regression signals only:
     // actual Wasm resources, footprint and transaction fees require RPC simulation.
     #[test]
