@@ -26,6 +26,7 @@ def check(record):
     if record.get("schema_version")!=1:raise ValueError("unknown release gate schema")
     if record.get("network")!="mainnet":raise ValueError("release network must be mainnet")
     if record.get("decision")!="GO":raise ValueError("decision must be explicitly GO")
+    if not isinstance(record.get("release_owner"),str) or not record["release_owner"].strip():raise ValueError("missing accountable release owner")
     evidence=record.get("evidence")
     if not isinstance(evidence,dict):raise ValueError("missing release evidence")
     for section,spec in REQUIRED.items():
