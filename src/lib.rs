@@ -3941,9 +3941,9 @@ mod test {
         let client = StellocVaultClient::new(&context.env, &context.contract_id);
         create_allocation_with_expiry(&context, 1, 100, 10);
         assert_eq!(client.get_allocation_state(&1), AllocationState::Configured);
-        let prior_events = context.env.events().all().len();
+        let prior_events = context.env.events().all().events().len();
         client.pause_allocation(&1, &quorum(&context));
-        assert!(context.env.events().all().len() > prior_events);
+        assert!(context.env.events().all().events().len() > prior_events);
         assert_eq!(client.get_allocation_state(&1), AllocationState::Paused);
         assert_eq!(
             client.try_deposit(&1, &context.owner, &1),
@@ -4165,13 +4165,13 @@ mod test {
         );
         // The request remains unapproved; it has no signers available at expiry.
         context.env.ledger().set_sequence_number(21);
-        let events_before = context.env.events().all().len();
+        let events_before = context.env.events().all().events().len();
         assert_eq!(vault.reclaim_expired(&1), 100);
         assert!(context.env.auths().is_empty());
         assert_eq!(token.balance(&context.refund_address), 100);
         assert_eq!(vault.get_allocation_accounting(&1).reserved, 0);
         assert_eq!(vault.get_allocation_state(&1), AllocationState::Refunded);
-        assert!(context.env.events().all().len() >= events_before + 3);
+        assert!(context.env.events().all().events().len() >= events_before + 3);
         assert_eq!(
             vault.try_execute_payment(&pending),
             Err(Ok(Error::PaymentNotApproved))
@@ -4214,9 +4214,9 @@ mod test {
             vault.try_deposit(&1, &context.owner, &1),
             Err(Ok(Error::AllocationExpired))
         );
-        let before = context.env.events().all().len();
+        let before = context.env.events().all().events().len();
         assert_eq!(vault.sync_allocation_state(&1), AllocationState::Expired);
-        assert_eq!(context.env.events().all().len(), before + 2);
+        assert_eq!(context.env.events().all().events().len(), before + 2);
         assert_eq!(vault.reclaim_expired(&1), 7);
         assert_eq!(vault.get_allocation_state(&1), AllocationState::Refunded);
     }
