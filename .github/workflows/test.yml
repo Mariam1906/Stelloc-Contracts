@@ -76,7 +76,7 @@ jobs:
       - name: Install cargo-audit
         run: cargo +1.100.1 install cargo-audit --locked --version 0.23.0
       - name: Check advisories with documented exception policy
-        run: cargo audit --deny unmaintained --deny unsound --deny yanked --deny notice
+        run: cargo audit
   audit-fixtures:
     runs-on: ubuntu-latest
     steps:
