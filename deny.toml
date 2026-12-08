@@ -3,7 +3,7 @@ targets = ["wasm32v1-none"]
 
 [advisories]
 yanked = "deny"
-unmaintained = "warn"
+unmaintained = "all"
 unsound = "deny"
 ignore = [
     "RUSTSEC-2026-0387",
