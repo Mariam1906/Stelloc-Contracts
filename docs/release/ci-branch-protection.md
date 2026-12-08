@@ -9,11 +9,13 @@ The automated contract assurance workflow is mandatory for PR review. It contain
 - `mutation-tests`: four financial-security bypass mutants must be killed;
 - `fuzz-invariants`: deterministic budget and state invariant fuzz cases.
 
+- `independent-rebuild`: second clean runner must build byte-identical Wasm from the same commit and retain exact SHA comparisons.
+
 Each job exits nonzero when its guard fails. CI retains candidate Wasm, SBOM and provenance for **90 days** and Gitleaks' redacted report for 90 days; the GitHub Actions run and log remain separately subject to repository retention settings. Prefer uploaded public attestations over screenshot-only records.
 
 ## GitHub repository setting required (not changed by this PR)
 
-To **actually prevent an unverified merge**, an administrator of `Stellocation/Stelloc-Contracts` must establish a branch ruleset on `main` that requires all six exact check contexts above, disallows bypasses and force-pushes, requires at least one independent code-review approval, and prohibits merging stale heads. Require Code Owners/security review for changes to `.github/workflows`, `security/advisory-exceptions.json`, `.cargo/audit.toml`, `deny.toml`, `scripts` and `release`.
+To **actually prevent an unverified merge**, an administrator of `Stellocation/Stelloc-Contracts` must establish a branch ruleset on `main` that requires all seven exact check contexts above, disallows bypasses and force-pushes, requires at least one independent code-review approval, and prohibits merging stale heads. Require Code Owners/security review for changes to `.github/workflows`, `security/advisory-exceptions.json`, `.cargo/audit.toml`, `deny.toml`, `scripts` and `release`.
 
 This contributor's GitHub App does **not** have repository administration permission to create or update a ruleset. Adding CI jobs alone does not enforce mandatory merge checks. **Ruleset configuration is PENDING.** A human maintainer must verify enforcement in the GitHub Settings UI before marking #35 complete.
 
