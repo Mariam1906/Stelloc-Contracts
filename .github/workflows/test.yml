@@ -137,6 +137,7 @@ jobs:
           set -euo pipefail
           ver=8.24.3
           curl -fLsS "https://github.com/gitleaks/gitleaks/releases/download/v${ver}/gitleaks_${ver}_linux_x64.tar.gz" -o /tmp/gitleaks.tar.gz
+          echo "9991e0b2903da4c8f6122b5c3186448b927a5da4deef1fe45271c3793f4ee29c  /tmp/gitleaks.tar.gz" | sha256sum -c --strict
           mkdir -p /tmp/gitleaks
           tar -xzf /tmp/gitleaks.tar.gz -C /tmp/gitleaks gitleaks
           sudo install -m 0755 /tmp/gitleaks/gitleaks /usr/local/bin/gitleaks
