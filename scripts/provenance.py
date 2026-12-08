@@ -20,7 +20,7 @@ def locked_sbom():
     return {"bomFormat":"CycloneDX","specVersion":"1.5","version":1,"metadata":{"component":{"type":"application","name":"stelloc-contracts","version":tomllib.loads((ROOT/"Cargo.toml").read_text())["package"]["version"]}},"components":[{"type":"library","name":p["name"],"version":p["version"],"purl":f"pkg:cargo/{p['name']}@{p['version']}", "properties":[{"name":"registry-source","value":p["source"]},{"name":"lock-checksum","value":p["checksum"]}]} for p in packages]}
 def manifest(wasm_path,source_sha):
     b=wasm_path.read_bytes()
-    if not b.startswith(b"\\0asm"):
+    if not b.startswith(b"\0asm"):
         raise ValueError("artifact is not WebAssembly")
     return {"schema_version":1,"network":"testnet-candidate","source_commit":source_sha,"wasm_sha256":sha(b),"wasm_bytes":len(b),"cargo_lock_sha256":sha((ROOT/"Cargo.lock").read_bytes()),"rust_toolchain":"1.100.1","stellar_cli":"30.0.1","status":"unreviewed-testnet-candidate"}
 def verify(candidate,wasm_path):
