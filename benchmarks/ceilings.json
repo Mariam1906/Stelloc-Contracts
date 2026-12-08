@@ -4,27 +4,63 @@
   "operations": {
     "create-allocation": {
       "cpu": 80000000,
-      "memory": 50000000
+      "memory": 50000000,
+      "memory_read_entries": 120,
+      "write_entries": 80,
+      "disk_read_bytes": 200000,
+      "write_bytes": 200000,
+      "contract_events_size_bytes": 100000,
+      "estimated_fee_stroops": 5000000
     },
     "deposit": {
       "cpu": 80000000,
-      "memory": 50000000
+      "memory": 50000000,
+      "memory_read_entries": 120,
+      "write_entries": 80,
+      "disk_read_bytes": 200000,
+      "write_bytes": 200000,
+      "contract_events_size_bytes": 100000,
+      "estimated_fee_stroops": 5000000
     },
     "request-payment": {
       "cpu": 80000000,
-      "memory": 50000000
+      "memory": 50000000,
+      "memory_read_entries": 120,
+      "write_entries": 80,
+      "disk_read_bytes": 200000,
+      "write_bytes": 200000,
+      "contract_events_size_bytes": 100000,
+      "estimated_fee_stroops": 5000000
     },
     "approve-payment": {
       "cpu": 80000000,
-      "memory": 50000000
+      "memory": 50000000,
+      "memory_read_entries": 120,
+      "write_entries": 80,
+      "disk_read_bytes": 200000,
+      "write_bytes": 200000,
+      "contract_events_size_bytes": 100000,
+      "estimated_fee_stroops": 5000000
     },
     "execute-payment": {
       "cpu": 80000000,
-      "memory": 50000000
+      "memory": 50000000,
+      "memory_read_entries": 120,
+      "write_entries": 80,
+      "disk_read_bytes": 200000,
+      "write_bytes": 200000,
+      "contract_events_size_bytes": 100000,
+      "estimated_fee_stroops": 5000000
     },
     "max-recipients-allocation": {
       "cpu": 80000000,
-      "memory": 50000000
+      "memory": 50000000,
+      "memory_read_entries": 120,
+      "write_entries": 80,
+      "disk_read_bytes": 200000,
+      "write_bytes": 200000,
+      "contract_events_size_bytes": 100000,
+      "estimated_fee_stroops": 5000000
     }
   }
 }
