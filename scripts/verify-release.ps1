@@ -99,6 +99,26 @@ try {
         if ($LASTEXITCODE -ne 0) {
             throw "NO-GO: release attestation, cost, operations or applications do not match."
         }
+        $trusted = Join-Path $repositoryRoot "release/trusted-signers.json"
+        $approvals = Join-Path $repositoryRoot "release/approvals"
+        if (-not (Test-Path -LiteralPath $trusted) -or -not (Test-Path -LiteralPath $approvals)) {
+            throw "NO-GO: trusted public signer fingerprints and six detached release approvals are missing."
+        }
+        python3 "$PSScriptRoot/verify_approvals.py" --record $evidencePath --trusted $trusted --directory $approvals
+        if ($LASTEXITCODE -ne 0) {
+            throw "NO-GO: invalid independent legal, treasury, governance, cost, rollback or release signatures."
+        }
+
+        $testnetDeployment = Join-Path $repositoryRoot "release/evidence/testnet-deployment.json"
+        $incidentDrills = Join-Path $repositoryRoot "release/evidence/testnet-incident-drills.json"
+        if (-not (Test-Path -LiteralPath $testnetDeployment) -or -not (Test-Path -LiteralPath $incidentDrills)) {
+            throw "NO-GO: matching Testnet deployment and incident drill records are missing."
+        }
+        python3 "$PSScriptRoot/validate_testnet_evidence.py" --file $testnetDeployment --kind deployment --source $manifest.source_commit --wasm-sha256 $artifactHash
+        if ($LASTEXITCODE -ne 0) { throw "NO-GO: Testnet deployment evidence invalid." }
+        python3 "$PSScriptRoot/validate_testnet_evidence.py" --file $incidentDrills --kind incident-drills --source $manifest.source_commit --wasm-sha256 $artifactHash
+        if ($LASTEXITCODE -ne 0) { throw "NO-GO: Testnet incident rehearsal evidence invalid." }
+
         & "$PSScriptRoot/verify-audit-attestation.ps1" -ManifestPath "$repositoryRoot/release/manifest.json"
         if ($LASTEXITCODE -ne 0) {
             throw "NO-GO: independent audit attestation failed."
