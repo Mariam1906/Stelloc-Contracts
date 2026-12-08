@@ -178,6 +178,14 @@ self-review does not satisfy the independent Mainnet gate: issue #4 remains
 blocked until a separate reviewer signs the completed report and all critical
 or high findings are resolved and retested.
 
+## Authorization, immutability, adversarial tests and resource gates (#30–#34)
+
+This development branch strengthens the contract assurance suite without adding a privileged Wasm upgrade entry point. The vault's [immutable governance and opt-in replacement policy](docs/security/immutable-upgrade-governance.md) forbids silent upgrades, preserves old allocation obligations and requires an independently signed release decision. No independent sign-off is claimed and Mainnet remains **NO-GO**.
+
+Security-focused [authorization scenarios and mutation coverage](docs/testing/adversarial-mutation.md) exercise exact signer/contract/argument grants, missing quorum members, requester/approver separation and independent recipient-rule approval. The CI mutation gate intentionally neutralizes four high-risk guards in isolated copies and requires the specific Rust tests to catch each bypass; a compilation error never counts as success.
+
+The [reproducible resource gate](docs/testing/resource-benchmarks.md) samples Soroban native-host CPU and memory for six operations and bounds compiled Wasm size. **These are not RPC resource fees**: actual ledger reads/writes, transaction size, rent and costs need live Testnet simulation of the exact candidate and separate recorded evidence. Current `release/manifest.json` is historical and must not be mistaken for approval of the new code.
+
 ## Contributing
 
 Contributions are welcome. Choose an issue in this repository, discuss scope with maintainers, fork the repository and create a focused branch. Run the quality commands above before opening a pull request. Include a summary, test evidence and any integration or configuration impact. Never commit secrets, wallet keys or production credentials. Report suspected vulnerabilities privately to the maintainers rather than publishing exploit details.
