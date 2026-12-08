@@ -7,6 +7,10 @@ on:
   schedule:
     - cron: '20 3 * * *'
 
+concurrency:
+  group: contract-assurance-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
