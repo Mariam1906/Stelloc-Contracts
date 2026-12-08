@@ -267,7 +267,7 @@ pub struct TokenChangeCancelled {
 }
 
 #[contractevent]
-pub struct AllocationPolicyChangeCancelled {
+pub struct PolicyChangeCancelled {
     #[topic]
     pub allocation_id: u64,
     pub change_type: u32,
@@ -879,7 +879,7 @@ impl StellocVault {
             return Err(Error::ChangeNotScheduled);
         }
         env.storage().persistent().remove(&key);
-        AllocationPolicyChangeCancelled {
+        PolicyChangeCancelled {
             allocation_id: id,
             change_type: 1,
         }
@@ -979,7 +979,7 @@ impl StellocVault {
             return Err(Error::ChangeNotScheduled);
         }
         env.storage().persistent().remove(&key);
-        AllocationPolicyChangeCancelled {
+        PolicyChangeCancelled {
             allocation_id: id,
             change_type: 2,
         }
@@ -2217,10 +2217,11 @@ impl StellocVault {
 
 #[cfg(test)]
 mod test {
+    extern crate std;
     use super::*;
     use soroban_sdk::testutils::{
         storage::{Instance as _, Persistent as _},
-        Address as _, Ledger as _,
+        Address as _, Events as _, Ledger as _,
     };
     use soroban_sdk::{token::StellarAssetClient, BytesN};
 
@@ -3508,7 +3509,7 @@ mod test {
             .env
             .register_stellar_asset_contract_v2(Address::generate(&c.env))
             .address();
-        let ready = vault.schedule_token_change(&new_token, &true, &quorum(&c));
+        let _ready = vault.schedule_token_change(&new_token, &true, &quorum(&c));
         assert_eq!(c.env.auths().len(), 2);
         assert_eq!(
             vault.try_set_token_allowed(&new_token, &true, &quorum(&c)),
@@ -4569,7 +4570,7 @@ mod test {
     fn resource_metered_allocation_payment_and_worst_case_policy() {
         let c = setup();
         let vault = StellocVaultClient::new(&c.env, &c.contract_id);
-        let mut sample = |name: &str, operation: &mut dyn FnMut()| {
+        let sample = |name: &str, operation: &mut dyn FnMut()| {
             c.env.cost_estimate().budget().reset_tracker();
             operation();
             let cpu = c.env.cost_estimate().budget().cpu_instruction_cost();
