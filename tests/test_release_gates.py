@@ -13,12 +13,13 @@ import mainnet_gate
 import provenance
 import security_gate
 import validate_testnet_evidence as testnet
+import verify_approvals
 
 ROOT=Path(__file__).resolve().parents[1]
 
 def valid_record():
     h="a"*64;commit="b"*40
-    return {"schema_version":1,"network":"mainnet","decision":"GO","source_commit":commit,"wasm_sha256":h,"evidence":{
+    return {"schema_version":1,"network":"mainnet","decision":"GO","release_owner":"independent-release-manager","source_commit":commit,"wasm_sha256":h,"evidence":{
       "audit":{"report_url":"https://review.testnet-audits.org/audit/final","reviewer":"auditor-a","reviewer_signature_fingerprint":"c"*40,"unresolved_critical":0,"unresolved_high":0},
       "governance":{"approval_record_url":"https://records.testnet-audits.org/approval/1","independent_reviewer":"reviewer-b","governance_policy_url":"https://records.testnet-audits.org/policy/1"},
       "reproducible_wasm":{"source_commit":commit,"wasm_sha256":h,"independent_rebuild_sha256":h,"sbom_sha256":h,"provenance_attestation_url":"https://records.testnet-audits.org/attestation/1"},
@@ -53,6 +54,20 @@ class ReleaseGates(unittest.TestCase):
         for change in tests:
             x=valid_record();change(x)
             with self.assertRaises(ValueError):mainnet_gate.check(x)
+
+    def test_role_approval_checks_are_exact_source_and_signer_bound(self):
+        rec=valid_record();fp="A"*40
+        approve={
+            "role":"legal","network":"mainnet","decision":"GO",
+            "source_commit":rec["source_commit"],
+            "wasm_sha256":rec["wasm_sha256"],
+            "signer":"legal-officer","signer_fingerprint":fp,
+            "approved_utc":"2026-12-08T21:01:02Z",
+        }
+        verify_approvals.check_approval(approve,"legal",rec["source_commit"],rec["wasm_sha256"],"legal-officer",fp)
+        approve["signer"]="fake-legal"
+        with self.assertRaises(ValueError):
+            verify_approvals.check_approval(approve,"legal",rec["source_commit"],rec["wasm_sha256"],"legal-officer",fp)
 
     def test_unsigned_default_must_remain_no_go(self):
         x=json.loads((ROOT/"release/mainnet-evidence.template.json").read_text())
