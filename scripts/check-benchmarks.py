@@ -25,7 +25,7 @@ def main() -> int:
     limits = json.loads(Path(args.ceilings).read_text())
     text = Path(args.log).read_text(errors="replace")
     seen = {}
-    pattern = r"BENCH\\|([a-z-]+)\\|(\\d+)\\|(\\d+)\\|(\\d+)\\|(\\d+)\\|(\\d+)\\|(\\d+)\\|(\\d+)\\|(\\d+)"
+    pattern = r"BENCH\|([a-z-]+)\|(\d+)\|(\d+)\|(\d+)\|(\d+)\|(\d+)\|(\d+)\|(\d+)\|(\d+)"
     keys = (
         "cpu", "memory", "memory_read_entries", "write_entries",
         "disk_read_bytes", "write_bytes", "contract_events_size_bytes",
