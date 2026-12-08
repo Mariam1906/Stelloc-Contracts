@@ -32,7 +32,7 @@ def check(record):
         value=evidence.get(section)
         if not isinstance(value,dict):raise ValueError(f"NO-GO: missing {section} evidence")
         for f in spec["fields"]:
-            if f not in value or value[f] in ("",None,False):raise ValueError(f"NO-GO: {section}.{f} missing")
+            if f not in value or value[f] is None or value[f] is False or value[f] == "":raise ValueError(f"NO-GO: {section}.{f} missing")
             if f.endswith("_url") and not safe_url(value[f]):raise ValueError(f"NO-GO: {section}.{f} must be real HTTPS evidence")
         for f in spec.get("zero",[]):
             if type(value[f]) is not int or value[f]!=0:raise ValueError(f"NO-GO: {section}.{f} unresolved")
