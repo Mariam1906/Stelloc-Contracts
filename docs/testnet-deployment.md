@@ -111,6 +111,4 @@ Record the immutable public evidence in
 5. **After cutover:** restore the previous approved contract ID in application
    configuration. Do not migrate balances or approvals automatically.
 
-Stelloc contracts are stateful and this release has no in-place upgrade or
-emergency pause path. A replacement requires a new reviewed deployment and an
-explicit balance/state migration plan.
+Stelloc contracts are stateful and this release has **no in-place upgrade path**. The newer governance candidate does expose a two-or-more-signer quorum-protected emergency pause and unpause, but this does not provide recovery authority over existing balances or the fixed refund destination. A replacement requires a new reviewed deployment and an explicit opt-in balance/state migration plan.
