@@ -1201,7 +1201,14 @@ impl StellocVault {
             amount: payment.amount,
         }
         .publish(&env);
-        Self::record_audit(&env, 6, payment.allocation_id, payment_id, payment.amount, &payment.reference)?;
+        Self::record_audit(
+            &env,
+            6,
+            payment.allocation_id,
+            payment_id,
+            payment.amount,
+            &payment.reference,
+        )?;
         Ok(())
     }
 
@@ -1450,7 +1457,14 @@ impl StellocVault {
             amount,
         }
         .publish(&env);
-        Self::record_audit(&env, 2, allocation_id, 0, amount, &BytesN::from_array(&env, &ZERO_DIGEST))?;
+        Self::record_audit(
+            &env,
+            2,
+            allocation_id,
+            0,
+            amount,
+            &BytesN::from_array(&env, &ZERO_DIGEST),
+        )?;
         Ok(())
     }
 
@@ -1598,7 +1612,14 @@ impl StellocVault {
             amount: payment.amount,
         }
         .publish(&env);
-        Self::record_audit(&env, 5, payment.allocation_id, payment_id, payment.amount, &payment.reference)?;
+        Self::record_audit(
+            &env,
+            5,
+            payment.allocation_id,
+            payment_id,
+            payment.amount,
+            &payment.reference,
+        )?;
         Ok(())
     }
 
@@ -1654,7 +1675,14 @@ impl StellocVault {
             amount,
         }
         .publish(&env);
-        Self::record_audit(&env, 7, allocation_id, 0, amount, &BytesN::from_array(&env, &ZERO_DIGEST))?;
+        Self::record_audit(
+            &env,
+            7,
+            allocation_id,
+            0,
+            amount,
+            &BytesN::from_array(&env, &ZERO_DIGEST),
+        )?;
         Ok(amount)
     }
 
@@ -1988,7 +2016,14 @@ impl StellocVault {
             threshold: snapshot.threshold,
         }
         .publish(&env);
-        Self::record_audit(&env, 4, payment.allocation_id, payment_id, payment.amount, &payment.reference)?;
+        Self::record_audit(
+            &env,
+            4,
+            payment.allocation_id,
+            payment_id,
+            payment.amount,
+            &payment.reference,
+        )?;
         Self::put_payment_approval(&env, payment_id, &snapshot);
         Ok(())
     }
