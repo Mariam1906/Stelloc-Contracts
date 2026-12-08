@@ -39,3 +39,18 @@ Run Testnet simulations again when protocol/ledger prices change, and fail
 release on missing or substantially regressed real results. Network fees are
 variable; no numbers are fabricated here. Mainnet stays NO-GO pending
 independent audit and approval.
+
+## Measured native-host baseline (GitHub Actions, 2026-12-08)
+
+These six figures were captured from the pinned Rust/Soroban SDK 30 native test runner on commit `5a2e6c5` before the CI regex/ceiling corrections. **Estimated fee** is generated from the SDK's historical fee schedule, not from a Testnet RPC response. The upper limit now allows 30% fee-model headroom; rerunning the same fixture is the regression check.
+
+| Operation | CPU instructions | Native memory bytes | Read entries | Write entries | Write bytes | Estimated fee (stroops) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Create allocation | 813,123 | 296,805 | 16 | 8 | 1,824 | 108,834,275 |
+| Deposit | 1,187,152 | 327,223 | 14 | 7 | 1,712 | 3,359,768 |
+| Request payment | 723,734 | 262,973 | 14 | 7 | 1,796 | 50,902,492 |
+| Approve payment | 766,342 | 248,426 | 15 | 5 | 1,292 | 4,656,122 |
+| Execute payment | 1,099,600 | 347,419 | 15 | 6 | 1,880 | 1,155,503 |
+| Max-recipient allocation | 1,865,360 | 395,969 | 16 | 8 | 3,784 | 228,079,562 |
+
+Host modeling can produce apparently high fee estimates due to rent behavior; **do not quote these as actual transaction fees or Mainnet pricing**. RPC fee simulation, transaction size and end-to-end network footprint remain pending release evidence. The source commit is shown for traceability of this initial measurement, not as a frozen release artifact.
