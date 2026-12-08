@@ -1,0 +1,73 @@
+{
+  "schema": "stelloc.audit.v1",
+  "contract": "fixture-only",
+  "events": [
+    {
+      "allocation_id": 7,
+      "event_kind": 1,
+      "schema_version": 1,
+      "payment_id": 0,
+      "sequence": 1,
+      "ledger": 101,
+      "amount": 0,
+      "evidence_digest": "0000000000000000000000000000000000000000000000000000000000000000",
+      "previous_digest": "0000000000000000000000000000000000000000000000000000000000000000",
+      "digest": "c7685d7c539e8d75883136c69f6d1f4aaf2dff2d589ff3a70b9fdd49793f88f5"
+    },
+    {
+      "allocation_id": 7,
+      "event_kind": 8,
+      "schema_version": 1,
+      "payment_id": 0,
+      "sequence": 2,
+      "ledger": 101,
+      "amount": 0,
+      "evidence_digest": "0000000000000000000000000000000000000000000000000000000000000000",
+      "previous_digest": "c7685d7c539e8d75883136c69f6d1f4aaf2dff2d589ff3a70b9fdd49793f88f5",
+      "digest": "282327155e2ab767690b0697b35199f8d81d2efcdaa4d4820e506a339b8dd926"
+    },
+    {
+      "allocation_id": 7,
+      "event_kind": 3,
+      "schema_version": 1,
+      "payment_id": 17,
+      "sequence": 3,
+      "ledger": 102,
+      "amount": 42,
+      "evidence_digest": "19179dc8744ab9776ae219fa681b614c814cb6709ca9918e464c28aad5bd2d42",
+      "previous_digest": "282327155e2ab767690b0697b35199f8d81d2efcdaa4d4820e506a339b8dd926",
+      "digest": "c1db9d1dc0716ce4e1514c94272e10bdc16b35d2be1eae1f0955978537312243"
+    },
+    {
+      "allocation_id": 7,
+      "event_kind": 4,
+      "schema_version": 1,
+      "payment_id": 17,
+      "sequence": 4,
+      "ledger": 103,
+      "amount": 42,
+      "evidence_digest": "19179dc8744ab9776ae219fa681b614c814cb6709ca9918e464c28aad5bd2d42",
+      "previous_digest": "c1db9d1dc0716ce4e1514c94272e10bdc16b35d2be1eae1f0955978537312243",
+      "digest": "a3abf55355da10941876457623f026325b544a91b1f0f9b3cc0068e41d3f7f47"
+    },
+    {
+      "allocation_id": 7,
+      "event_kind": 5,
+      "schema_version": 1,
+      "payment_id": 17,
+      "sequence": 5,
+      "ledger": 104,
+      "amount": 42,
+      "evidence_digest": "19179dc8744ab9776ae219fa681b614c814cb6709ca9918e464c28aad5bd2d42",
+      "previous_digest": "a3abf55355da10941876457623f026325b544a91b1f0f9b3cc0068e41d3f7f47",
+      "digest": "20fa599cb96465d1547b97464579cd45c40e902ba381ec239cb3b1409a8dc00e"
+    }
+  ],
+  "checkpoints": [
+    {
+      "allocation_id": 7,
+      "sequence": 5,
+      "digest": "20fa599cb96465d1547b97464579cd45c40e902ba381ec239cb3b1409a8dc00e"
+    }
+  ]
+}

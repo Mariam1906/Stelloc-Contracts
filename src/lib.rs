@@ -1,7 +1,8 @@
 #![no_std]
 
 use soroban_sdk::{
-    contract, contracterror, contractevent, contractimpl, contracttype, token, Address, Env, Vec,
+    contract, contracterror, contractevent, contractimpl, contracttype, token, Address, Bytes,
+    BytesN, Env, Vec,
 };
 
 const DAY_IN_LEDGERS: u32 = 17_280;
@@ -12,6 +13,12 @@ const MAX_GOVERNANCE_SIGNERS: u32 = 10;
 const MAX_APPROVERS: u32 = 10;
 const MIN_GOVERNANCE_DELAY: u32 = 10;
 const MIN_HIGH_VALUE_DELAY: u32 = 5;
+const AUDIT_SCHEMA_VERSION: u32 = 1;
+const AUDIT_DOMAIN: &[u8] = b"STELLOC/AUDIT/V1";
+
+// The reference is a fixed-size, domain-separated digest of off-chain evidence.
+// A zero digest cannot commit to any useful evidence.
+const ZERO_DIGEST: [u8; 32] = [0; 32];
 
 #[contracterror]
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -76,6 +83,9 @@ pub enum Error {
     IncompatibleToken = 57,
     UnsupportedTokenDecimals = 58,
     UnexpectedTokenBalance = 59,
+    InvalidEvidenceDigest = 60,
+    AuditSequenceOverflow = 61,
+    PaymentRejected = 62,
 }
 
 #[contracttype]
@@ -100,6 +110,8 @@ pub enum DataKey {
     ScheduledApprovalPolicy(u64),
     PaymentApproval(u64),
     CancelledPayment(u64),
+    AuditCheckpoint(u64),
+    RejectedPayment(u64),
 }
 
 #[contracttype]
@@ -311,6 +323,16 @@ pub struct PaymentCancelledEvent {
 }
 
 #[contractevent]
+pub struct PaymentRejectedEvent {
+    #[topic]
+    pub payment_id: u64,
+    pub allocation_id: u64,
+    pub rejected_by: Address,
+    pub amount: i128,
+    pub reference: BytesN<32>,
+}
+
+#[contractevent]
 pub struct VaultPauseChanged {
     pub paused: bool,
     pub approvals: Vec<Address>,
@@ -399,6 +421,33 @@ pub struct TokenPolicyChanged {
     pub admin: Address,
 }
 
+
+/// Hash-chain head for a single allocation. Allocation ID 0 tracks global governance.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct AuditCheckpoint {
+    pub sequence: u64,
+    pub digest: BytesN<32>,
+}
+
+/// Versioned, indexer-friendly commitment emitted alongside legacy typed events.
+/// The digest is SHA-256 over the canonical fields described in docs/events/v1.md.
+#[contractevent]
+pub struct AuditRecorded {
+    #[topic]
+    pub allocation_id: u64,
+    #[topic]
+    pub event_kind: u32,
+    pub schema_version: u32,
+    pub payment_id: u64,
+    pub sequence: u64,
+    pub ledger: u32,
+    pub amount: i128,
+    pub evidence_digest: BytesN<32>,
+    pub previous_digest: BytesN<32>,
+    pub digest: BytesN<32>,
+}
+
 #[contract]
 pub struct StellocVault;
 
@@ -451,6 +500,14 @@ impl StellocVault {
             threshold,
         }
         .publish(&env);
+        Self::record_audit(
+            &env,
+            10,
+            0,
+            0,
+            0,
+            &BytesN::from_array(&env, &ZERO_DIGEST),
+        )?;
         Ok(())
     }
 
@@ -491,6 +548,14 @@ impl StellocVault {
             threshold,
         }
         .publish(&env);
+        Self::record_audit(
+            &env,
+            10,
+            0,
+            0,
+            0,
+            &BytesN::from_array(&env, &ZERO_DIGEST),
+        )?;
         Ok(())
     }
 
@@ -572,6 +637,14 @@ impl StellocVault {
             epoch,
         }
         .publish(&env);
+        Self::record_audit(
+            &env,
+            11,
+            allocation_id,
+            0,
+            0,
+            &BytesN::from_array(&env, &ZERO_DIGEST),
+        )?;
         Ok(())
     }
 
@@ -660,6 +733,14 @@ impl StellocVault {
             governance_version: gov.version,
         }
         .publish(&env);
+        Self::record_audit(
+            &env,
+            12,
+            0,
+            0,
+            0,
+            &BytesN::from_array(&env, &ZERO_DIGEST),
+        )?;
         Ok(())
     }
 
@@ -676,6 +757,14 @@ impl StellocVault {
             governance_version: gov.version,
         }
         .publish(&env);
+        Self::record_audit(
+            &env,
+            12,
+            0,
+            0,
+            0,
+            &BytesN::from_array(&env, &ZERO_DIGEST),
+        )?;
         Ok(())
     }
 
@@ -709,6 +798,14 @@ impl StellocVault {
             execute_at_ledger,
         }
         .publish(&env);
+        Self::record_audit(
+            &env,
+            13,
+            0,
+            0,
+            0,
+            &BytesN::from_array(&env, &ZERO_DIGEST),
+        )?;
         Ok(execute_at_ledger)
     }
 
@@ -725,6 +822,14 @@ impl StellocVault {
         }
         env.storage().persistent().remove(&key);
         TokenChangeCancelled { token }.publish(&env);
+        Self::record_audit(
+            &env,
+            14,
+            0,
+            0,
+            0,
+            &BytesN::from_array(&env, &ZERO_DIGEST),
+        )?;
         Ok(())
     }
 
@@ -761,6 +866,14 @@ impl StellocVault {
             execute_at_ledger,
         }
         .publish(&env);
+        Self::record_audit(
+            &env,
+            15,
+            id,
+            0,
+            0,
+            &BytesN::from_array(&env, &ZERO_DIGEST),
+        )?;
         Ok(execute_at_ledger)
     }
 
@@ -801,6 +914,14 @@ impl StellocVault {
             recipients: schedule.recipients,
         }
         .publish(&env);
+        Self::record_audit(
+            &env,
+            16,
+            id,
+            0,
+            0,
+            &BytesN::from_array(&env, &ZERO_DIGEST),
+        )?;
         Ok(())
     }
 
@@ -820,6 +941,14 @@ impl StellocVault {
             change_type: 1,
         }
         .publish(&env);
+        Self::record_audit(
+            &env,
+            17,
+            id,
+            0,
+            0,
+            &BytesN::from_array(&env, &ZERO_DIGEST),
+        )?;
         Ok(())
     }
 
@@ -855,6 +984,14 @@ impl StellocVault {
             execute_at_ledger,
         }
         .publish(&env);
+        Self::record_audit(
+            &env,
+            18,
+            id,
+            0,
+            0,
+            &BytesN::from_array(&env, &ZERO_DIGEST),
+        )?;
         Ok(execute_at_ledger)
     }
 
@@ -899,6 +1036,14 @@ impl StellocVault {
             high_value_delay: policy.high_value_delay,
         }
         .publish(&env);
+        Self::record_audit(
+            &env,
+            19,
+            id,
+            0,
+            0,
+            &BytesN::from_array(&env, &ZERO_DIGEST),
+        )?;
         Ok(())
     }
 
@@ -917,6 +1062,14 @@ impl StellocVault {
             change_type: 2,
         }
         .publish(&env);
+        Self::record_audit(
+            &env,
+            20,
+            id,
+            0,
+            0,
+            &BytesN::from_array(&env, &ZERO_DIGEST),
+        )?;
         Ok(())
     }
 
@@ -944,11 +1097,79 @@ impl StellocVault {
         Self::approve_as(env, payment_id, approver)
     }
 
+
+    /// An eligible approver may decline a request without spending any funds.
+    /// Rejection permanently invalidates the payment ID and releases its reservation.
+    pub fn reject_payment(
+        env: Env,
+        payment_id: u64,
+        approver: Address,
+    ) -> Result<(), Error> {
+        Self::bump_instance_ttl(&env);
+        let payment = Self::get_payment(env.clone(), payment_id)?;
+        if payment.executed {
+            return Err(Error::PaymentAlreadyExecuted);
+        }
+        Self::ensure_not_cancelled(&env, payment_id)?;
+        let allocation = Self::get_allocation(env.clone(), payment.allocation_id)?;
+        Self::check_payment_epoch(&env, &payment)?;
+        if env.ledger().sequence() > allocation.expires_at_ledger {
+            return Err(Error::AllocationExpired);
+        }
+        if approver == allocation.owner {
+            return Err(Error::RequesterCannotApprove);
+        }
+        let snapshot = Self::get_payment_approval(&env, payment_id)?;
+        if !snapshot.approvers.contains(&approver) {
+            return Err(Error::ApproverNotAllowed);
+        }
+        approver.require_auth();
+        let mut accounting = Self::get_accounting(&env, payment.allocation_id)?;
+        accounting.reserved = accounting
+            .reserved
+            .checked_sub(payment.amount)
+            .ok_or(Error::BudgetInvariantViolation)?;
+        if payment.approved {
+            accounting.approved = accounting
+                .approved
+                .checked_sub(payment.amount)
+                .ok_or(Error::BudgetInvariantViolation)?;
+        }
+        Self::put_accounting(&env, &allocation, &accounting)?;
+        let key = DataKey::RejectedPayment(payment_id);
+        env.storage().persistent().set(&key, &true);
+        Self::bump_persistent_ttl(&env, &key);
+        PaymentRejectedEvent {
+            payment_id,
+            allocation_id: payment.allocation_id,
+            rejected_by: approver,
+            amount: payment.amount,
+            reference: payment.reference.clone(),
+        }
+        .publish(&env);
+        Self::record_audit(
+            &env,
+            9,
+            payment.allocation_id,
+            payment_id,
+            payment.amount,
+            &payment.reference,
+        )?;
+        Ok(())
+    }
+
     pub fn cancel_payment(env: Env, payment_id: u64) -> Result<(), Error> {
         Self::bump_instance_ttl(&env);
         let payment = Self::get_payment(env.clone(), payment_id)?;
         if payment.executed {
             return Err(Error::PaymentAlreadyExecuted);
+        }
+        if env
+            .storage()
+            .persistent()
+            .has(&DataKey::RejectedPayment(payment_id))
+        {
+            return Err(Error::PaymentRejected);
         }
         let allocation = Self::get_allocation(env.clone(), payment.allocation_id)?;
         allocation.owner.require_auth();
@@ -980,6 +1201,14 @@ impl StellocVault {
             amount: payment.amount,
         }
         .publish(&env);
+        Self::record_audit(
+            &env,
+            6,
+            payment.allocation_id,
+            payment_id,
+            payment.amount,
+            &payment.reference,
+        )?;
         Ok(())
     }
 
@@ -1032,6 +1261,14 @@ impl StellocVault {
             admin,
         }
         .publish(&env);
+        Self::record_audit(
+            &env,
+            21,
+            0,
+            0,
+            0,
+            &BytesN::from_array(&env, &ZERO_DIGEST),
+        )?;
         Ok(())
     }
 
@@ -1157,6 +1394,7 @@ impl StellocVault {
             allowed_recipients: policy.allowed_recipients,
         }
         .publish(&env);
+        Self::record_audit(&env, 1, policy.id, 0, 0, &BytesN::from_array(&env, &ZERO_DIGEST))?;
         Self::transition_state(
             &env,
             policy.id,
@@ -1219,6 +1457,14 @@ impl StellocVault {
             amount,
         }
         .publish(&env);
+        Self::record_audit(
+            &env,
+            2,
+            allocation_id,
+            0,
+            amount,
+            &BytesN::from_array(&env, &ZERO_DIGEST),
+        )?;
         Ok(())
     }
 
@@ -1235,6 +1481,9 @@ impl StellocVault {
         allocation.owner.require_auth();
         Self::ensure_live(&env, &allocation)?;
         Self::validate_payment(&env, &allocation, &recipient, amount, true)?;
+        if reference == BytesN::from_array(&env, &ZERO_DIGEST) {
+            return Err(Error::InvalidEvidenceDigest);
+        }
 
         let payment_id = env
             .storage()
@@ -1288,9 +1537,10 @@ impl StellocVault {
             allocation_id,
             recipient,
             amount,
-            reference,
+            reference: reference.clone(),
         }
         .publish(&env);
+        Self::record_audit(&env, 3, allocation_id, payment_id, amount, &reference)?;
         Ok(payment_id)
     }
 
@@ -1362,6 +1612,14 @@ impl StellocVault {
             amount: payment.amount,
         }
         .publish(&env);
+        Self::record_audit(
+            &env,
+            5,
+            payment.allocation_id,
+            payment_id,
+            payment.amount,
+            &payment.reference,
+        )?;
         Ok(())
     }
 
@@ -1417,6 +1675,14 @@ impl StellocVault {
             amount,
         }
         .publish(&env);
+        Self::record_audit(
+            &env,
+            7,
+            allocation_id,
+            0,
+            amount,
+            &BytesN::from_array(&env, &ZERO_DIGEST),
+        )?;
         Ok(amount)
     }
 
@@ -1442,6 +1708,81 @@ impl StellocVault {
             .ok_or(Error::PaymentNotFound)?;
         Self::bump_persistent_ttl(&env, &key);
         Ok(payment)
+    }
+
+
+    /// Returns the latest audit commitment for an allocation (0 for governance).
+    /// A zero sequence and digest means there are no recorded audit actions.
+    pub fn get_audit_checkpoint(env: Env, allocation_id: u64) -> AuditCheckpoint {
+        Self::bump_instance_ttl(&env);
+        let key = DataKey::AuditCheckpoint(allocation_id);
+        let checkpoint = env.storage().persistent().get(&key).unwrap_or(AuditCheckpoint {
+            sequence: 0,
+            digest: BytesN::from_array(&env, &ZERO_DIGEST),
+        });
+        if env.storage().persistent().has(&key) {
+            Self::bump_persistent_ttl(&env, &key);
+        }
+        checkpoint
+    }
+
+    /// Append a domain-separated, monotonically chained audit commitment.
+    /// Canonical bytes: UTF-8 domain | u32 version | u64 allocation | u64 payment
+    /// | u32 kind | u64 sequence | u32 ledger | i128 amount
+    /// | bytes32 evidence | bytes32 previous.
+    fn record_audit(
+        env: &Env,
+        event_kind: u32,
+        allocation_id: u64,
+        payment_id: u64,
+        amount: i128,
+        evidence_digest: &BytesN<32>,
+    ) -> Result<(), Error> {
+        let key = DataKey::AuditCheckpoint(allocation_id);
+        let previous: AuditCheckpoint =
+            env.storage().persistent().get(&key).unwrap_or(AuditCheckpoint {
+                sequence: 0,
+                digest: BytesN::from_array(env, &ZERO_DIGEST),
+            });
+        let sequence = previous
+            .sequence
+            .checked_add(1)
+            .ok_or(Error::AuditSequenceOverflow)?;
+        let ledger = env.ledger().sequence();
+        let mut bytes = Bytes::new(env);
+        bytes.extend_from_slice(AUDIT_DOMAIN);
+        bytes.extend_from_array(&AUDIT_SCHEMA_VERSION.to_be_bytes());
+        bytes.extend_from_array(&allocation_id.to_be_bytes());
+        bytes.extend_from_array(&payment_id.to_be_bytes());
+        bytes.extend_from_array(&event_kind.to_be_bytes());
+        bytes.extend_from_array(&sequence.to_be_bytes());
+        bytes.extend_from_array(&ledger.to_be_bytes());
+        bytes.extend_from_array(&amount.to_be_bytes());
+        bytes.extend_from_array(&evidence_digest.to_array());
+        bytes.extend_from_array(&previous.digest.to_array());
+        let digest = env.crypto().sha256(&bytes).to_bytes();
+        env.storage().persistent().set(
+            &key,
+            &AuditCheckpoint {
+                sequence,
+                digest: digest.clone(),
+            },
+        );
+        Self::bump_persistent_ttl(env, &key);
+        AuditRecorded {
+            allocation_id,
+            event_kind,
+            schema_version: AUDIT_SCHEMA_VERSION,
+            payment_id,
+            sequence,
+            ledger,
+            amount,
+            evidence_digest: evidence_digest.clone(),
+            previous_digest: previous.digest,
+            digest,
+        }
+        .publish(env);
+        Ok(())
     }
 
     fn ensure_not_paused(env: &Env) -> Result<(), Error> {
@@ -1572,6 +1913,11 @@ impl StellocVault {
             Self::bump_persistent_ttl(env, &key);
             return Err(Error::PaymentCancelled);
         }
+        let rejected_key = DataKey::RejectedPayment(id);
+        if env.storage().persistent().has(&rejected_key) {
+            Self::bump_persistent_ttl(env, &rejected_key);
+            return Err(Error::PaymentRejected);
+        }
         Ok(())
     }
 
@@ -1670,6 +2016,14 @@ impl StellocVault {
             threshold: snapshot.threshold,
         }
         .publish(&env);
+        Self::record_audit(
+            &env,
+            4,
+            payment.allocation_id,
+            payment_id,
+            payment.amount,
+            &payment.reference,
+        )?;
         Self::put_payment_approval(&env, payment_id, &snapshot);
         Ok(())
     }
@@ -1783,6 +2137,7 @@ impl StellocVault {
             current,
         }
         .publish(env);
+        Self::record_audit(env, 8, id, 0, 0, &BytesN::from_array(env, &ZERO_DIGEST))?;
         if current == AllocationState::Expired {
             let allocation = Self::get_allocation(env.clone(), id)?;
             AllocationExpiryObserved {
@@ -2047,6 +2402,218 @@ mod test {
         let asset = StellarAssetClient::new(&context.env, &context.token);
         asset.mint(&context.owner, &amount);
         client.deposit(&allocation_id, &context.owner, &amount);
+    }
+
+
+
+
+    #[test]
+    fn unapproved_signers_cannot_reject_or_release_reserved_funds() {
+        let context = setup();
+        let client = StellocVaultClient::new(&context.env, &context.contract_id);
+        create_allocation(&context, 100);
+        deposit_into_allocation(&context, 1, 100);
+        let payment_id = client.request_payment(
+            &1,
+            &context.recipient,
+            &35,
+            &BytesN::from_array(&context.env, &[97; 32]),
+        );
+        let old_audit = client.get_audit_checkpoint(&1);
+        // set_auths disables mock_all_auths and rejects calls without signatures.
+        context.env.set_auths(&[]);
+        assert!(client
+            .try_reject_payment(&payment_id, &context.approver)
+            .is_err());
+        context.env.mock_all_auths();
+        assert_eq!(client.get_allocation_accounting(&1).reserved, 35);
+        assert_eq!(client.get_audit_checkpoint(&1), old_audit);
+        client.reject_payment(&payment_id, &context.approver);
+        assert_eq!(client.get_allocation_accounting(&1).reserved, 0);
+    }
+
+    #[test]
+    fn rejected_payments_release_reservations_and_cannot_be_revived() {
+        let context = setup();
+        let vault = StellocVaultClient::new(&context.env, &context.contract_id);
+        create_allocation(&context, 100);
+        deposit_into_allocation(&context, 1, 100);
+        let payment_id = vault.request_payment(
+            &1,
+            &context.recipient,
+            &40,
+            &BytesN::from_array(&context.env, &[95; 32]),
+        );
+        assert_eq!(
+            vault.try_reject_payment(&payment_id, &context.owner),
+            Err(Ok(Error::RequesterCannotApprove))
+        );
+        assert_eq!(
+            vault.try_reject_payment(&payment_id, &context.guardian),
+            Err(Ok(Error::ApproverNotAllowed))
+        );
+        vault.reject_payment(&payment_id, &context.approver);
+        let accounting = vault.get_allocation_accounting(&1);
+        assert_eq!(accounting.reserved, 0);
+        assert_eq!(accounting.approved, 0);
+        assert_eq!(vault.get_allocation(&1).balance, 100);
+        assert_eq!(
+            vault.try_reject_payment(&payment_id, &context.approver),
+            Err(Ok(Error::PaymentRejected))
+        );
+        assert_eq!(
+            vault.try_approve_payment(&payment_id),
+            Err(Ok(Error::PaymentRejected))
+        );
+        assert_eq!(
+            vault.try_cancel_payment(&payment_id),
+            Err(Ok(Error::PaymentRejected))
+        );
+        assert_eq!(
+            vault.try_execute_payment(&payment_id),
+            Err(Ok(Error::PaymentRejected))
+        );
+    }
+
+    #[test]
+    fn evidence_commitments_are_nonempty_immutable_and_audited() {
+        let context = setup();
+        let client = StellocVaultClient::new(&context.env, &context.contract_id);
+        assert_eq!(client.get_audit_checkpoint(&1).sequence, 0);
+        create_allocation(&context, 100);
+        let after_creation = client.get_audit_checkpoint(&1);
+        assert_eq!(after_creation.sequence, 2);
+        deposit_into_allocation(&context, 1, 100);
+        let before_request = client.get_audit_checkpoint(&1);
+        assert!(before_request.sequence > after_creation.sequence);
+
+        assert_eq!(
+            client.try_request_payment(
+                &1,
+                &context.recipient,
+                &10,
+                &BytesN::from_array(&context.env, &[0; 32]),
+            ),
+            Err(Ok(Error::InvalidEvidenceDigest))
+        );
+        assert_eq!(client.get_audit_checkpoint(&1), before_request);
+        assert_eq!(client.get_allocation(&1).balance, 100);
+
+        let evidence = BytesN::from_array(&context.env, &[91; 32]);
+        let payment_id = client.request_payment(&1, &context.recipient, &25, &evidence);
+        assert_eq!(client.get_payment(&payment_id).reference, evidence);
+        let requested = client.get_audit_checkpoint(&1);
+        assert_eq!(requested.sequence, before_request.sequence + 1);
+        assert_ne!(requested.digest, before_request.digest);
+        client.approve_payment(&payment_id);
+        let approved = client.get_audit_checkpoint(&1);
+        assert_eq!(approved.sequence, requested.sequence + 1);
+        client.execute_payment(&payment_id);
+        let executed = client.get_audit_checkpoint(&1);
+        assert_eq!(executed.sequence, approved.sequence + 1);
+        assert_ne!(executed.digest, approved.digest);
+        assert_eq!(client.get_payment(&payment_id).reference, evidence);
+        assert_eq!(client.get_allocation(&1).balance, 75);
+        assert_eq!(
+            client.try_execute_payment(&payment_id),
+            Err(Ok(Error::PaymentAlreadyExecuted))
+        );
+        assert_eq!(client.get_audit_checkpoint(&1), executed);
+    }
+
+    /// Reproducible, deterministic stateful fuzzing: seed and step identify
+    /// any failure without relying on external services or nondeterminism.
+    #[test]
+    fn generated_action_sequences_preserve_budget_and_token_invariants() {
+        let seeds: [u64; 12] = [1, 2, 3, 4, 5, 11, 23, 42, 99, 321, 2026, 65537];
+        for seed in seeds {
+            let context = setup();
+            let client = StellocVaultClient::new(&context.env, &context.contract_id);
+            let token_client = token::Client::new(&context.env, &context.token);
+            create_allocation(&context, 100);
+            deposit_into_allocation(&context, 1, 1_000);
+            let mut ids = Vec::<u64>::new(&context.env);
+            let mut random = seed;
+            for step in 0..40_u32 {
+                random ^= random << 13;
+                random ^= random >> 7;
+                random ^= random << 17;
+                match random % 9 {
+                    0 | 1 => {
+                        let amount = (random % 126) as i128;
+                        let digest = BytesN::from_array(
+                            &context.env,
+                            &[((step % 251) + 1) as u8; 32],
+                        );
+                        if let Ok(Ok(id)) = client.try_request_payment(
+                            &1,
+                            &context.recipient,
+                            &amount,
+                            &digest,
+                        ) {
+                            ids.push_back(id);
+                        }
+                    }
+                    2 | 3 | 4 | 5 if ids.len() > 0 => {
+                        let id = ids.get((random as u32) % ids.len()).unwrap();
+                        match random % 9 {
+                            2 => {
+                                let _ = client.try_approve_payment(&id);
+                            }
+                            3 => {
+                                let _ = client.try_execute_payment(&id);
+                            }
+                            4 => {
+                                let _ = client.try_cancel_payment(&id);
+                            }
+                            _ => {
+                                let _ = client.try_reject_payment(&id, &context.approver);
+                            }
+                        }
+                    }
+                    6 => {
+                        let _ = client.try_pause_allocation(&1, &quorum(&context));
+                    }
+                    7 => {
+                        let _ = client.try_resume_allocation(&1, &quorum(&context));
+                    }
+                    _ => {
+                        if step > 25 {
+                            context.env.ledger().set_sequence_number(101);
+                            let _ = client.try_reclaim_expired(&1);
+                        }
+                    }
+                }
+                let allocation = client.get_allocation(&1);
+                let accounting = client.get_allocation_accounting(&1);
+                assert_eq!(
+                    accounting.funded,
+                    accounting.spent + accounting.refunded + allocation.balance,
+                    "seed={seed} step={step}: conservation failed"
+                );
+                assert!(
+                    accounting.approved >= 0
+                        && accounting.approved <= accounting.reserved
+                        && accounting.reserved <= allocation.balance,
+                    "seed={seed} step={step}: reservation invariant failed"
+                );
+                assert_eq!(
+                    token_client.balance(&context.contract_id),
+                    allocation.balance,
+                    "seed={seed} step={step}: vault balance mismatch"
+                );
+                assert_eq!(
+                    token_client.balance(&context.recipient),
+                    accounting.spent,
+                    "seed={seed} step={step}: recipient double spend"
+                );
+                assert_eq!(
+                    token_client.balance(&context.refund_address),
+                    accounting.refunded,
+                    "seed={seed} step={step}: refund mismatch"
+                );
+            }
+        }
     }
 
     #[test]
