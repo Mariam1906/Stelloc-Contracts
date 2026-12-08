@@ -121,3 +121,7 @@ material, signing payloads that are not meant to be public, or RPC credentials.
 ## New contract feature candidate: NO-GO without renewed independent review
 
 The changes proposed in issues #15–#19 alter the on-chain ABI, accounting invariants, role-rotation interactions, timelocks and emergency pause. The older frozen manifest and independent review scope do not attest to the combined code. Re-run complete Soroban tests, integration rehearsal, source/Wasm freeze, independent review and all signed audit gates before any production deployment. See [combined security design](security/budget-quorum-timelock-pause.md).
+
+## Machine-verifiable Mainnet release assurance (#39)
+
+For any proposed production release, `release/mainnet-evidence.json` must be a distinct signed-and-reviewed document (not the deliberately invalid `release/mainnet-evidence.template.json`) and pass `python3 scripts/mainnet-gate.py --file release/mainnet-evidence.json`. `scripts/verify-release.ps1 -Network mainnet` now also enforces this gate, and the existing detached independent OpenPGP security-audit signature. Production requires authenticated human verification of legal, treasury, governance, independent build, application contracts and incident/drill evidence; the JSON validator only checks completeness and cross-digest consistency. **No Mainnet approval has been issued by this PR.** See [Mainnet attestation gate](release/mainnet-attestation.md).
