@@ -164,6 +164,12 @@ This contributor candidate introduces 2+-signer threshold approvals, governance 
 
 For the security model and incident procedures, see [threat model](docs/security/allocation-vault-threat-model.md), [key recovery and lifecycle](docs/security/allocation-lifecycle-and-key-recovery.md), and [external audit gate](docs/security/independent-audit-gate.md). A passing mutable-candidate CI build does not authorize Mainnet or replace an independent audit. The Mainnet release verification script requires an OpenPGP-signed review attestation matching the frozen source and Wasm, plus independent human reviewer verification.
 
+## Versioned events, audit commitments and invariant tests
+
+The contract preserves existing events and emits additive [versioned audit events](docs/events/v1.md) with on-chain hash-chain checkpoints. [Evidence privacy rules and limitations](docs/security/audit-evidence-privacy.md) explain how 32-byte off-chain evidence commitments must be constructed and why arbitrary plaintext cannot be verified cryptographically by the contract. [Test coverage and seeded invariants](docs/testing/contract-test-matrix.md) cover conservation of funds, double-spend prevention, rejection paths, and reproducible random action sequences. The [offline decoder fixture](fixtures/audit-v1.json) can be checked with `python3 scripts/verify_audit.py fixtures/audit-v1.json`.
+
+**Release warning:** these are contributor changes, not a new frozen or audited Mainnet artifact. Existing deployments are not transparently upgraded by a source change.
+
 ## Security review
 
 Read [SECURITY.md](SECURITY.md) before reporting a vulnerability. The **historical** frozen independent-review target, trust model and review questions are in
