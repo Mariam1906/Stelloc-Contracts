@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Reproducible native-host resource regression gate and Wasm-size check.
 
-Native Soroban test host metering is NOT a network fee estimator.
-An external Testnet simulation must separately record fee and ledger footprint.
+Host fees are indicative historical tariff estimates, NOT live Testnet fees.
+An external Testnet simulation is required to record actual resource fees.
 """
 import argparse
 import json
@@ -25,20 +25,27 @@ def main() -> int:
     limits = json.loads(Path(args.ceilings).read_text())
     text = Path(args.log).read_text(errors="replace")
     seen = {}
-    for name, cpu, memory in re.findall(r"BENCH\|([a-z-]+)\|(\d+)\|(\d+)", text):
+    pattern = r"BENCH\\|([a-z-]+)\\|(\\d+)\\|(\\d+)\\|(\\d+)\\|(\\d+)\\|(\\d+)\\|(\\d+)\\|(\\d+)\\|(\\d+)"
+    keys = (
+        "cpu", "memory", "memory_read_entries", "write_entries",
+        "disk_read_bytes", "write_bytes", "contract_events_size_bytes",
+        "estimated_fee_stroops",
+    )
+    for row in re.findall(pattern, text):
+        name, *values = row
         if name in seen:
             raise ValueError(f"duplicate resource sample: {name}")
-        seen[name] = {"cpu": int(cpu), "memory": int(memory)}
+        seen[name] = dict(zip(keys, map(int, values)))
     missing = EXPECTED - seen.keys()
     if missing or seen.keys() - EXPECTED:
         raise ValueError(f"missing/unexpected resource samples: {sorted(missing)} / {sorted(seen.keys()-EXPECTED)}")
     for name, entry in seen.items():
-        for metric in ("cpu", "memory"):
+        for metric in keys:
             limit = limits["operations"][name][metric]
             value = entry[metric]
-            if not (0 < value <= limit):
+            if not ((1 if metric in ("cpu", "memory") else 0) <= value <= limit):
                 raise ValueError(f"{name} {metric} {value} outside allowed 1..{limit}")
-        print(f"RESOURCE {name}: {entry['cpu']} native CPU; {entry['memory']} native bytes")
+        print(f"RESOURCE {name}: CPU={entry['cpu']}; memory={entry['memory']}; writes={entry['write_entries']}; estimated_fee_stroops={entry['estimated_fee_stroops']}")
     size = Path(args.wasm).stat().st_size
     if not 0 < size <= limits["wasm_bytes"]:
         raise ValueError(f"Wasm size {size} exceeds {limits['wasm_bytes']}")
