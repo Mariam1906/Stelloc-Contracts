@@ -4595,7 +4595,10 @@ mod test {
         create_allocation(&c, 100);
         deposit_into_allocation(&c, 1, 75);
         let payment = vault.request_payment(
-            &1, &c.recipient, &25, &BytesN::from_array(&c.env, &[63; 32]),
+            &1,
+            &c.recipient,
+            &25,
+            &BytesN::from_array(&c.env, &[63; 32]),
         );
         // A second empty allocation enables checking the close authority.
         create_allocation_with_expiry(&c, 2, 50, 500);
@@ -4605,38 +4608,66 @@ mod test {
         let next_policy = vault.get_approval_policy_for(&1);
         let signers = quorum(&c);
 
-        denied!(vault.mock_auths(&[]).try_rotate_governance(&signers, &2, &signers));
-        denied!(vault.mock_auths(&[]).try_rotate_allocation_roles(&1, &new_owner, &new_approver, &signers));
+        denied!(vault
+            .mock_auths(&[])
+            .try_rotate_governance(&signers, &2, &signers));
+        denied!(vault.mock_auths(&[]).try_rotate_allocation_roles(
+            &1,
+            &new_owner,
+            &new_approver,
+            &signers
+        ));
         denied!(vault.mock_auths(&[]).try_pause_allocation(&1, &signers));
         denied!(vault.mock_auths(&[]).try_resume_allocation(&1, &signers));
         denied!(vault.mock_auths(&[]).try_close_allocation(&2));
         denied!(vault.mock_auths(&[]).try_emergency_pause(&signers));
         denied!(vault.mock_auths(&[]).try_emergency_unpause(&signers));
 
-        denied!(vault.mock_auths(&[]).try_schedule_token_change(&c.token, &false, &signers));
-        denied!(vault.mock_auths(&[]).try_cancel_token_change(&c.token, &signers));
-        denied!(vault.mock_auths(&[]).try_set_token_allowed(&c.token, &false, &signers));
-        denied!(vault.mock_auths(&[]).try_schedule_recipient_change(&1, &next_recipients));
+        denied!(vault
+            .mock_auths(&[])
+            .try_schedule_token_change(&c.token, &false, &signers));
+        denied!(vault
+            .mock_auths(&[])
+            .try_cancel_token_change(&c.token, &signers));
+        denied!(vault
+            .mock_auths(&[])
+            .try_set_token_allowed(&c.token, &false, &signers));
+        denied!(vault
+            .mock_auths(&[])
+            .try_schedule_recipient_change(&1, &next_recipients));
         denied!(vault.mock_auths(&[]).try_apply_recipient_change(&1));
         denied!(vault.mock_auths(&[]).try_cancel_recipient_change(&1));
-        denied!(vault.mock_auths(&[]).try_schedule_approval_policy(&1, &next_policy));
+        denied!(vault
+            .mock_auths(&[])
+            .try_schedule_approval_policy(&1, &next_policy));
         denied!(vault.mock_auths(&[]).try_apply_approval_policy(&1));
         denied!(vault.mock_auths(&[]).try_cancel_approval_policy(&1));
 
         let policy = AllocationPolicy {
-            id: 3, owner: c.owner.clone(), approver: c.approver.clone(),
-            refund_address: c.refund_address.clone(), token: c.token.clone(),
-            per_payment_limit: 80, expires_at_ledger: 500,
+            id: 3,
+            owner: c.owner.clone(),
+            approver: c.approver.clone(),
+            refund_address: c.refund_address.clone(),
+            token: c.token.clone(),
+            per_payment_limit: 80,
+            expires_at_ledger: 500,
             allowed_recipients: Vec::from_array(&c.env, [c.recipient.clone()]),
         };
         denied!(vault.mock_auths(&[]).try_create_allocation(&policy));
         denied!(vault.mock_auths(&[]).try_deposit(&1, &c.owner, &1));
         denied!(vault.mock_auths(&[]).try_request_payment(
-            &1, &c.recipient, &1, &BytesN::from_array(&c.env, &[64; 32]),
+            &1,
+            &c.recipient,
+            &1,
+            &BytesN::from_array(&c.env, &[64; 32]),
         ));
         denied!(vault.mock_auths(&[]).try_approve_payment(&payment));
-        denied!(vault.mock_auths(&[]).try_approve_payment_by(&payment, &c.approver));
-        denied!(vault.mock_auths(&[]).try_reject_payment(&payment, &c.approver));
+        denied!(vault
+            .mock_auths(&[])
+            .try_approve_payment_by(&payment, &c.approver));
+        denied!(vault
+            .mock_auths(&[])
+            .try_reject_payment(&payment, &c.approver));
         denied!(vault.mock_auths(&[]).try_cancel_payment(&payment));
         // Public reads, keeper sync, settlement and expiry recovery are
         // intentionally not asserted to require signatures.
