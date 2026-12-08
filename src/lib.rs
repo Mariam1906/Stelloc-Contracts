@@ -4693,10 +4693,15 @@ mod test {
             let estimated_fee = c.env.cost_estimate().fee().total;
             std::println!(
                 "BENCH|{}|{}|{}|{}|{}|{}|{}|{}|{}",
-                name, cpu, memory,
-                resources.memory_read_entries, resources.write_entries,
-                resources.disk_read_bytes, resources.write_bytes,
-                resources.contract_events_size_bytes, estimated_fee,
+                name,
+                cpu,
+                memory,
+                resources.memory_read_entries,
+                resources.write_entries,
+                resources.disk_read_bytes,
+                resources.write_bytes,
+                resources.contract_events_size_bytes,
+                estimated_fee,
             );
             assert!(cpu > 0, "unmetered benchmark {}", name);
             assert!(cpu < 100_000_000, "CPU budget exceeded in {}", name);
