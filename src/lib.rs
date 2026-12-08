@@ -2460,7 +2460,7 @@ mod test {
                             ids.push_back(id);
                         }
                     }
-                    2 | 3 | 4 | 5 if ids.len() > 0 => {
+                    2..=5 if !ids.is_empty() => {
                         let id = ids.get((random as u32) % ids.len()).unwrap();
                         match random % 9 {
                             2 => {
