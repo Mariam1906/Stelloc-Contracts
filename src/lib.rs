@@ -2172,6 +2172,145 @@ mod test {
         client.deposit(&allocation_id, &context.owner, &amount);
     }
 
+
+    #[test]
+    fn evidence_commitments_are_nonempty_immutable_and_audited() {
+        let context = setup();
+        let client = StellocVaultClient::new(&context.env, &context.contract_id);
+        assert_eq!(client.get_audit_checkpoint(&1).sequence, 0);
+        create_allocation(&context, 100);
+        let after_creation = client.get_audit_checkpoint(&1);
+        assert_eq!(after_creation.sequence, 2);
+        deposit_into_allocation(&context, 1, 100);
+        let before_request = client.get_audit_checkpoint(&1);
+        assert!(before_request.sequence > after_creation.sequence);
+
+        assert_eq!(
+            client.try_request_payment(
+                &1,
+                &context.recipient,
+                &10,
+                &BytesN::from_array(&context.env, &[0; 32]),
+            ),
+            Err(Ok(Error::InvalidEvidenceDigest))
+        );
+        assert_eq!(client.get_audit_checkpoint(&1), before_request);
+        assert_eq!(client.get_allocation(&1).balance, 100);
+
+        let evidence = BytesN::from_array(&context.env, &[91; 32]);
+        let payment_id = client.request_payment(&1, &context.recipient, &25, &evidence);
+        assert_eq!(client.get_payment(&payment_id).reference, evidence);
+        let requested = client.get_audit_checkpoint(&1);
+        assert_eq!(requested.sequence, before_request.sequence + 1);
+        assert_ne!(requested.digest, before_request.digest);
+        client.approve_payment(&payment_id);
+        let approved = client.get_audit_checkpoint(&1);
+        assert_eq!(approved.sequence, requested.sequence + 1);
+        client.execute_payment(&payment_id);
+        let executed = client.get_audit_checkpoint(&1);
+        assert_eq!(executed.sequence, approved.sequence + 1);
+        assert_ne!(executed.digest, approved.digest);
+        assert_eq!(client.get_payment(&payment_id).reference, evidence);
+        assert_eq!(client.get_allocation(&1).balance, 75);
+        assert_eq!(
+            client.try_execute_payment(&payment_id),
+            Err(Ok(Error::PaymentAlreadyExecuted))
+        );
+        assert_eq!(client.get_audit_checkpoint(&1), executed);
+    }
+
+    /// Reproducible, deterministic stateful fuzzing: seed and step identify
+    /// any failure without relying on external services or nondeterminism.
+    #[test]
+    fn generated_action_sequences_preserve_budget_and_token_invariants() {
+        let seeds: [u64; 12] = [1, 2, 3, 4, 5, 11, 23, 42, 99, 321, 2026, 65537];
+        for seed in seeds {
+            let context = setup();
+            let client = StellocVaultClient::new(&context.env, &context.contract_id);
+            let token_client = token::Client::new(&context.env, &context.token);
+            create_allocation(&context, 100);
+            deposit_into_allocation(&context, 1, 1_000);
+            let mut ids = Vec::<u64>::new(&context.env);
+            let mut random = seed;
+            for step in 0..40_u32 {
+                random ^= random << 13;
+                random ^= random >> 7;
+                random ^= random << 17;
+                match random % 8 {
+                    0 | 1 => {
+                        let amount = (random % 126) as i128;
+                        let digest = BytesN::from_array(
+                            &context.env,
+                            &[((step % 251) + 1) as u8; 32],
+                        );
+                        if let Ok(Ok(id)) = client.try_request_payment(
+                            &1,
+                            &context.recipient,
+                            &amount,
+                            &digest,
+                        ) {
+                            ids.push_back(id);
+                        }
+                    }
+                    2 | 3 | 4 if ids.len() > 0 => {
+                        let id = ids.get((random as u32) % ids.len()).unwrap();
+                        match random % 8 {
+                            2 => {
+                                let _ = client.try_approve_payment(&id);
+                            }
+                            3 => {
+                                let _ = client.try_execute_payment(&id);
+                            }
+                            _ => {
+                                let _ = client.try_cancel_payment(&id);
+                            }
+                        }
+                    }
+                    5 => {
+                        let _ = client.try_pause_allocation(&1, &quorum(&context));
+                    }
+                    6 => {
+                        let _ = client.try_resume_allocation(&1, &quorum(&context));
+                    }
+                    _ => {
+                        if step > 25 {
+                            context.env.ledger().set_sequence_number(101);
+                            let _ = client.try_reclaim_expired(&1);
+                        }
+                    }
+                }
+                let allocation = client.get_allocation(&1);
+                let accounting = client.get_allocation_accounting(&1);
+                assert_eq!(
+                    accounting.funded,
+                    accounting.spent + accounting.refunded + allocation.balance,
+                    "seed={seed} step={step}: conservation failed"
+                );
+                assert!(
+                    accounting.approved >= 0
+                        && accounting.approved <= accounting.reserved
+                        && accounting.reserved <= allocation.balance,
+                    "seed={seed} step={step}: reservation invariant failed"
+                );
+                assert_eq!(
+                    token_client.balance(&context.contract_id),
+                    allocation.balance,
+                    "seed={seed} step={step}: vault balance mismatch"
+                );
+                assert_eq!(
+                    token_client.balance(&context.recipient),
+                    accounting.spent,
+                    "seed={seed} step={step}: recipient double spend"
+                );
+                assert_eq!(
+                    token_client.balance(&context.refund_address),
+                    accounting.refunded,
+                    "seed={seed} step={step}: refund mismatch"
+                );
+            }
+        }
+    }
+
     #[test]
     fn creates_and_persists_an_allocation() {
         let context = setup();
