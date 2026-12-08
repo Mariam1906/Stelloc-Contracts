@@ -71,6 +71,11 @@ pub enum Error {
     PaymentRevoked = 52,
     RoleRotationInvalid = 53,
     EpochOverflow = 54,
+    InvalidRefundDestination = 55,
+    InvalidFundingSource = 56,
+    IncompatibleToken = 57,
+    UnsupportedTokenDecimals = 58,
+    UnexpectedTokenBalance = 59,
 }
 
 #[contracttype]
@@ -81,6 +86,7 @@ pub enum DataKey {
     Payment(u64),
     NextPaymentId,
     AllowedToken(Address),
+    TokenDecimals(Address),
     Governance,
     AllocationState(u64),
     RoleEpoch(u64),
@@ -368,6 +374,21 @@ pub struct FundsReclaimed {
     pub refund_address: Address,
     pub token: Address,
     pub amount: i128,
+}
+
+#[contractevent]
+pub struct TokenInterfaceValidated {
+    #[topic]
+    pub token: Address,
+    pub decimals: u32,
+}
+
+#[contractevent]
+pub struct AllocationExpiryObserved {
+    #[topic]
+    pub allocation_id: u64,
+    pub expires_at_ledger: u32,
+    pub observed_at_ledger: u32,
 }
 
 #[contractevent]
@@ -982,13 +1003,28 @@ impl StellocVault {
             return Err(Error::ChangeNotScheduled);
         }
         Self::require_ready(&env, scheduled.execute_at_ledger)?;
+        // Failed interface checks must not consume the approved schedule.
+        let checked_decimals = if allowed {
+            Some(Self::validate_token_interface(&env, &token)?)
+        } else {
+            None
+        };
         env.storage().persistent().remove(&schedule_key);
         let key = DataKey::AllowedToken(token.clone());
-        if allowed {
+        let decimals_key = DataKey::TokenDecimals(token.clone());
+        if let Some(decimals) = checked_decimals {
+            env.storage().persistent().set(&decimals_key, &decimals);
+            Self::bump_persistent_ttl(&env, &decimals_key);
             env.storage().persistent().set(&key, &true);
             Self::bump_persistent_ttl(&env, &key);
+            TokenInterfaceValidated {
+                token: token.clone(),
+                decimals,
+            }
+            .publish(&env);
         } else {
             env.storage().persistent().remove(&key);
+            env.storage().persistent().remove(&decimals_key);
         }
         TokenPolicyChanged {
             token,
@@ -1002,6 +1038,21 @@ impl StellocVault {
     pub fn is_token_allowed(env: Env, token: Address) -> bool {
         Self::bump_instance_ttl(&env);
         Self::token_is_allowed(&env, &token)
+    }
+
+    pub fn get_token_decimals(env: Env, token: Address) -> Result<u32, Error> {
+        Self::bump_instance_ttl(&env);
+        if !Self::token_is_allowed(&env, &token) {
+            return Err(Error::TokenNotAllowed);
+        }
+        let key = DataKey::TokenDecimals(token);
+        let decimals = env
+            .storage()
+            .persistent()
+            .get(&key)
+            .ok_or(Error::IncompatibleToken)?;
+        Self::bump_persistent_ttl(&env, &key);
+        Ok(decimals)
     }
 
     pub fn create_allocation(env: Env, policy: AllocationPolicy) -> Result<(), Error> {
@@ -1019,8 +1070,14 @@ impl StellocVault {
         if policy.per_payment_limit <= 0 {
             return Err(Error::InvalidAmount);
         }
-        if policy.expires_at_ledger <= env.ledger().sequence() {
+        if policy.expires_at_ledger <= env.ledger().sequence()
+            || policy.expires_at_ledger == u32::MAX
+        {
+            // An expiry at MAX can never be followed by a refundable ledger.
             return Err(Error::ExpiryNotInFuture);
+        }
+        if policy.refund_address == env.current_contract_address() {
+            return Err(Error::InvalidRefundDestination);
         }
         if policy.owner == policy.approver {
             return Err(Error::ApproverMustDifferFromOwner);
@@ -1039,6 +1096,7 @@ impl StellocVault {
         if !Self::token_is_allowed(&env, &policy.token) {
             return Err(Error::TokenNotAllowed);
         }
+        Self::ensure_recorded_token_compatibility(&env, &policy.token)?;
 
         let allocation = Allocation {
             id: policy.id,
@@ -1116,6 +1174,13 @@ impl StellocVault {
             return Err(Error::InvalidAmount);
         }
         Self::ensure_live(&env, &allocation)?;
+        if from == env.current_contract_address() {
+            return Err(Error::InvalidFundingSource);
+        }
+        if !Self::token_is_allowed(&env, &allocation.token) {
+            return Err(Error::TokenNotAllowed);
+        }
+        Self::ensure_recorded_token_compatibility(&env, &allocation.token)?;
         let updated_balance = allocation
             .balance
             .checked_add(amount)
@@ -1140,7 +1205,13 @@ impl StellocVault {
             )?;
         }
         let contract_address = env.current_contract_address();
-        token::Client::new(&env, &allocation.token).transfer(&from, &contract_address, &amount);
+        let token_client = token::Client::new(&env, &allocation.token);
+        let vault_balance_before = token_client.balance(&contract_address);
+        token_client.transfer(&from, &contract_address, &amount);
+        let vault_balance_after = token_client.balance(&contract_address);
+        if vault_balance_after.checked_sub(vault_balance_before) != Some(amount) {
+            soroban_sdk::panic_with_error!(&env, Error::UnexpectedTokenBalance);
+        }
         FundsDeposited {
             allocation_id,
             from,
@@ -1272,11 +1343,17 @@ impl StellocVault {
         Self::put_allocation(&env, &allocation);
         Self::put_payment(&env, &payment);
         let contract_address = env.current_contract_address();
-        token::Client::new(&env, &allocation.token).transfer(
-            &contract_address,
-            &payment.recipient,
-            &payment.amount,
-        );
+        let token_client = token::Client::new(&env, &allocation.token);
+        let vault_before = token_client.balance(&contract_address);
+        let recipient_before = token_client.balance(&payment.recipient);
+        token_client.transfer(&contract_address, &payment.recipient, &payment.amount);
+        let vault_after = token_client.balance(&contract_address);
+        let recipient_after = token_client.balance(&payment.recipient);
+        if vault_before.checked_sub(vault_after) != Some(payment.amount)
+            || recipient_after.checked_sub(recipient_before) != Some(payment.amount)
+        {
+            soroban_sdk::panic_with_error!(&env, Error::UnexpectedTokenBalance);
+        }
         PaymentExecuted {
             payment_id,
             allocation_id: payment.allocation_id,
@@ -1322,11 +1399,17 @@ impl StellocVault {
             AllocationState::Refunded,
         )?;
         let contract_address = env.current_contract_address();
-        token::Client::new(&env, &allocation.token).transfer(
-            &contract_address,
-            &allocation.refund_address,
-            &amount,
-        );
+        let token_client = token::Client::new(&env, &allocation.token);
+        let vault_before = token_client.balance(&contract_address);
+        let refund_before = token_client.balance(&allocation.refund_address);
+        token_client.transfer(&contract_address, &allocation.refund_address, &amount);
+        let vault_after = token_client.balance(&contract_address);
+        let refund_after = token_client.balance(&allocation.refund_address);
+        if vault_before.checked_sub(vault_after) != Some(amount)
+            || refund_after.checked_sub(refund_before) != Some(amount)
+        {
+            soroban_sdk::panic_with_error!(&env, Error::UnexpectedTokenBalance);
+        }
         FundsReclaimed {
             allocation_id,
             refund_address: allocation.refund_address,
@@ -1700,6 +1783,15 @@ impl StellocVault {
             current,
         }
         .publish(env);
+        if current == AllocationState::Expired {
+            let allocation = Self::get_allocation(env.clone(), id)?;
+            AllocationExpiryObserved {
+                allocation_id: id,
+                expires_at_ledger: allocation.expires_at_ledger,
+                observed_at_ledger: env.ledger().sequence(),
+            }
+            .publish(env);
+        }
         Ok(())
     }
 
@@ -1790,6 +1882,43 @@ impl StellocVault {
         let key = DataKey::Payment(payment.id);
         env.storage().persistent().set(&key, payment);
         Self::bump_persistent_ttl(env, &key);
+    }
+
+    fn validate_token_interface(env: &Env, token: &Address) -> Result<u32, Error> {
+        let client = token::Client::new(env, token);
+        let decimals = client
+            .try_decimals()
+            .ok()
+            .and_then(Result::ok)
+            .ok_or(Error::IncompatibleToken)?;
+        // Support explicit integer-unit precision; disallow unreasonable
+        // decimals which make cross-component UI conversions unsafe.
+        if decimals > 18 {
+            return Err(Error::UnsupportedTokenDecimals);
+        }
+        client
+            .try_balance(&env.current_contract_address())
+            .ok()
+            .and_then(Result::ok)
+            .ok_or(Error::IncompatibleToken)?;
+        Ok(decimals)
+    }
+
+    fn ensure_recorded_token_compatibility(
+        env: &Env,
+        token: &Address,
+    ) -> Result<(), Error> {
+        let key = DataKey::TokenDecimals(token.clone());
+        let recorded: u32 = env
+            .storage()
+            .persistent()
+            .get(&key)
+            .ok_or(Error::IncompatibleToken)?;
+        Self::bump_persistent_ttl(env, &key);
+        if Self::validate_token_interface(env, token)? != recorded {
+            return Err(Error::IncompatibleToken);
+        }
+        Ok(())
     }
 
     fn token_is_allowed(env: &Env, token: &Address) -> bool {
@@ -2903,7 +3032,10 @@ mod test {
     fn token_timelock_cancellation_and_two_party_emergency_pause() {
         let c = setup();
         let vault = StellocVaultClient::new(&c.env, &c.contract_id);
-        let new_token = Address::generate(&c.env);
+        let new_token = c
+            .env
+            .register_stellar_asset_contract_v2(Address::generate(&c.env))
+            .address();
         let ready = vault.schedule_token_change(&new_token, &true, &quorum(&c));
         assert_eq!(c.env.auths().len(), 2);
         assert_eq!(
@@ -3391,4 +3523,379 @@ mod test {
             Err(Ok(Error::AllocationClosed))
         );
     }
+    // A deliberately non-compliant token fixture: it advertises the standard
+    // decimals/balance interface, but can silently skip or short-pay transfers.
+    #[contract]
+    struct AdversarialToken;
+
+    #[contractimpl]
+    impl AdversarialToken {
+        pub fn initialize(env: Env, decimals: u32) {
+            env.storage()
+                .instance()
+                .set(&soroban_sdk::symbol_short!("decimals"), &decimals);
+        }
+
+        pub fn decimals(env: Env) -> u32 {
+            env.storage()
+                .instance()
+                .get(&soroban_sdk::symbol_short!("decimals"))
+                .unwrap()
+        }
+
+        pub fn balance(env: Env, owner: Address) -> i128 {
+            env.storage().persistent().get(&owner).unwrap_or(0)
+        }
+
+        pub fn mint(env: Env, recipient: Address, amount: i128) {
+            let before = Self::balance(env.clone(), recipient.clone());
+            env.storage()
+                .persistent()
+                .set(&recipient, &before.checked_add(amount).unwrap());
+        }
+
+        pub fn set_mode(env: Env, mode: u32) {
+            env.storage()
+                .instance()
+                .set(&soroban_sdk::symbol_short!("mode"), &mode);
+        }
+
+        pub fn transfer(env: Env, from: Address, to: Address, amount: i128) {
+            from.require_auth();
+            let mode: u32 = env
+                .storage()
+                .instance()
+                .get(&soroban_sdk::symbol_short!("mode"))
+                .unwrap_or(0);
+            if mode == 1 {
+                // A silently ignored transfer must not be credited by Stelloc.
+                return;
+            }
+            let from_before = Self::balance(env.clone(), from.clone());
+            let to_before = Self::balance(env.clone(), to.clone());
+            let sent = if mode == 2 { amount - 1 } else { amount };
+            env.storage()
+                .persistent()
+                .set(&from, &from_before.checked_sub(amount).unwrap());
+            env.storage()
+                .persistent()
+                .set(&to, &to_before.checked_add(sent).unwrap());
+        }
+    }
+
+    fn register_adversarial_token(context: &TestContext, decimals: u32) -> Address {
+        let token = context.env.register(AdversarialToken, ());
+        AdversarialTokenClient::new(&context.env, &token).initialize(&decimals);
+        let initial = context.env.ledger().sequence();
+        let vault = StellocVaultClient::new(&context.env, &context.contract_id);
+        let ready = vault.schedule_token_change(&token, &true, &quorum(context));
+        context.env.ledger().set_sequence_number(ready);
+        vault.set_token_allowed(&token, &true, &quorum(context));
+        context.env.ledger().set_sequence_number(initial);
+        token
+    }
+
+    fn create_token_allocation(context: &TestContext, token: &Address, id: u64, limit: i128) {
+        StellocVaultClient::new(&context.env, &context.contract_id).create_allocation(
+            &AllocationPolicy {
+                id,
+                owner: context.owner.clone(),
+                approver: context.approver.clone(),
+                refund_address: context.refund_address.clone(),
+                token: token.clone(),
+                per_payment_limit: limit,
+                expires_at_ledger: 100,
+                allowed_recipients: Vec::from_array(
+                    &context.env,
+                    [context.recipient.clone()],
+                ),
+            },
+        );
+    }
+
+    #[test]
+    fn rejects_unrecoverable_refund_destinations_and_never_expiring_ledger() {
+        let context = setup();
+        let vault = StellocVaultClient::new(&context.env, &context.contract_id);
+        let mut policy = AllocationPolicy {
+            id: 55,
+            owner: context.owner.clone(),
+            approver: context.approver.clone(),
+            refund_address: context.contract_id.clone(),
+            token: context.token.clone(),
+            per_payment_limit: 1,
+            expires_at_ledger: 100,
+            allowed_recipients: Vec::from_array(
+                &context.env,
+                [context.recipient.clone()],
+            ),
+        };
+        assert_eq!(
+            vault.try_create_allocation(&policy),
+            Err(Ok(Error::InvalidRefundDestination))
+        );
+        policy.refund_address = context.refund_address.clone();
+        policy.expires_at_ledger = u32::MAX;
+        assert_eq!(
+            vault.try_create_allocation(&policy),
+            Err(Ok(Error::ExpiryNotInFuture))
+        );
+        assert_eq!(
+            vault.try_get_allocation(&55),
+            Err(Ok(Error::AllocationNotFound))
+        );
+    }
+
+    #[test]
+    fn revoked_tokens_cannot_fund_but_existing_liabilities_can_settle_and_refund() {
+        let context = setup();
+        let vault = StellocVaultClient::new(&context.env, &context.contract_id);
+        let asset = StellarAssetClient::new(&context.env, &context.token);
+        let token = token::Client::new(&context.env, &context.token);
+        create_allocation_with_expiry(&context, 1, 100, 40);
+        deposit_into_allocation(&context, 1, 100);
+        assert_eq!(vault.get_token_decimals(&context.token), 7);
+        let payment = vault.request_payment(
+            &1,
+            &context.recipient,
+            &25,
+            &BytesN::from_array(&context.env, &[41; 32]),
+        );
+        let ready = vault.schedule_token_change(&context.token, &false, &quorum(&context));
+        context.env.ledger().set_sequence_number(ready);
+        vault.set_token_allowed(&context.token, &false, &quorum(&context));
+        assert!(!vault.is_token_allowed(&context.token));
+        assert_eq!(
+            vault.try_get_token_decimals(&context.token),
+            Err(Ok(Error::TokenNotAllowed))
+        );
+        asset.mint(&context.owner, &10);
+        assert_eq!(
+            vault.try_deposit(&1, &context.owner, &10),
+            Err(Ok(Error::TokenNotAllowed))
+        );
+        vault.approve_payment(&payment);
+        vault.execute_payment(&payment);
+        assert_eq!(token.balance(&context.recipient), 25);
+        context.env.ledger().set_sequence_number(41);
+        assert_eq!(vault.reclaim_expired(&1), 75);
+        assert_eq!(token.balance(&context.refund_address), 75);
+        assert_eq!(token.balance(&context.contract_id), 0);
+    }
+
+    #[test]
+    fn unavailable_approver_or_recipient_never_blocks_precommitted_expiry_refunds() {
+        let context = setup();
+        let vault = StellocVaultClient::new(&context.env, &context.contract_id);
+        let token = token::Client::new(&context.env, &context.token);
+        create_allocation_with_expiry(&context, 1, 100, 20);
+        deposit_into_allocation(&context, 1, 100);
+        let pending = vault.request_payment(
+            &1,
+            &context.recipient,
+            &30,
+            &BytesN::from_array(&context.env, &[42; 32]),
+        );
+        // The request remains unapproved; it has no signers available at expiry.
+        context.env.ledger().set_sequence_number(21);
+        let events_before = context.env.events().all().len();
+        assert_eq!(vault.reclaim_expired(&1), 100);
+        assert!(context.env.auths().is_empty());
+        assert_eq!(token.balance(&context.refund_address), 100);
+        assert_eq!(vault.get_allocation_accounting(&1).reserved, 0);
+        assert_eq!(vault.get_allocation_state(&1), AllocationState::Refunded);
+        assert!(context.env.events().all().len() >= events_before + 3);
+        assert_eq!(
+            vault.try_execute_payment(&pending),
+            Err(Ok(Error::PaymentNotApproved))
+        );
+    }
+
+    #[test]
+    fn exact_expiry_ledger_is_inclusive_and_next_ledger_is_closed() {
+        let context = setup();
+        let vault = StellocVaultClient::new(&context.env, &context.contract_id);
+        create_allocation_with_expiry(&context, 1, 10, 15);
+        deposit_into_allocation(&context, 1, 10);
+        context.env.ledger().set_sequence_number(14);
+        let payment = vault.request_payment(
+            &1,
+            &context.recipient,
+            &3,
+            &BytesN::from_array(&context.env, &[43; 32]),
+        );
+        context.env.ledger().set_sequence_number(15);
+        vault.approve_payment(&payment);
+        vault.execute_payment(&payment);
+        assert_eq!(
+            vault.try_reclaim_expired(&1),
+            Err(Ok(Error::AllocationNotExpired))
+        );
+        assert_eq!(vault.get_allocation_state(&1), AllocationState::Active);
+        context.env.ledger().set_sequence_number(16);
+        assert_eq!(vault.get_allocation_state(&1), AllocationState::Expired);
+        assert_eq!(
+            vault.try_request_payment(
+                &1,
+                &context.recipient,
+                &1,
+                &BytesN::from_array(&context.env, &[44; 32]),
+            ),
+            Err(Ok(Error::AllocationExpired))
+        );
+        assert_eq!(
+            vault.try_deposit(&1, &context.owner, &1),
+            Err(Ok(Error::AllocationExpired))
+        );
+        let before = context.env.events().all().len();
+        assert_eq!(vault.sync_allocation_state(&1), AllocationState::Expired);
+        assert_eq!(context.env.events().all().len(), before + 2);
+        assert_eq!(vault.reclaim_expired(&1), 7);
+        assert_eq!(vault.get_allocation_state(&1), AllocationState::Refunded);
+    }
+
+    #[test]
+    fn token_registry_rejects_non_token_contracts_and_unsafe_decimals() {
+        let context = setup();
+        let vault = StellocVaultClient::new(&context.env, &context.contract_id);
+        let rogue = context.env.register(TestAccount, ());
+        let ready = vault.schedule_token_change(&rogue, &true, &quorum(&context));
+        context.env.ledger().set_sequence_number(ready);
+        assert_eq!(
+            vault.try_set_token_allowed(&rogue, &true, &quorum(&context)),
+            Err(Ok(Error::IncompatibleToken))
+        );
+        assert!(!vault.is_token_allowed(&rogue));
+        // A failed compatibility check cannot consume the approved schedule.
+        assert_eq!(
+            vault.try_set_token_allowed(&rogue, &true, &quorum(&context)),
+            Err(Ok(Error::IncompatibleToken))
+        );
+
+        let future = context.env.register(AdversarialToken, ());
+        AdversarialTokenClient::new(&context.env, &future).initialize(&19);
+        let ready = vault.schedule_token_change(&future, &true, &quorum(&context));
+        context.env.ledger().set_sequence_number(ready);
+        assert_eq!(
+            vault.try_set_token_allowed(&future, &true, &quorum(&context)),
+            Err(Ok(Error::UnsupportedTokenDecimals))
+        );
+        assert!(!vault.is_token_allowed(&future));
+    }
+
+    #[test]
+    fn fractional_precision_never_rounds_a_raw_unit_up_to_the_spending_limit() {
+        for decimals in [0_u32, 6, 7, 18] {
+            let context = setup();
+            let vault = StellocVaultClient::new(&context.env, &context.contract_id);
+            let token_id = register_adversarial_token(&context, decimals);
+            let token = AdversarialTokenClient::new(&context.env, &token_id);
+            assert_eq!(vault.get_token_decimals(&token_id), decimals);
+            create_token_allocation(&context, &token_id, 70, 2);
+            token.mint(&context.owner, &5);
+            vault.deposit(&70, &context.owner, &5);
+            assert_eq!(
+                vault.try_request_payment(
+                    &70,
+                    &context.recipient,
+                    &3,
+                    &BytesN::from_array(&context.env, &[45; 32]),
+                ),
+                Err(Ok(Error::PaymentLimitExceeded))
+            );
+            assert_eq!(
+                vault.try_request_payment(
+                    &70,
+                    &context.recipient,
+                    &0,
+                    &BytesN::from_array(&context.env, &[46; 32]),
+                ),
+                Err(Ok(Error::InvalidAmount))
+            );
+            let payment = vault.request_payment(
+                &70,
+                &context.recipient,
+                &2,
+                &BytesN::from_array(&context.env, &[47; 32]),
+            );
+            vault.approve_payment(&payment);
+            vault.execute_payment(&payment);
+            assert_eq!(token.balance(&context.recipient), 2);
+            assert_eq!(vault.get_allocation(&70).balance, 3);
+        }
+    }
+
+    #[test]
+    fn hostile_token_noop_deposit_fails_without_crediting_a_balance() {
+        let context = setup();
+        let vault = StellocVaultClient::new(&context.env, &context.contract_id);
+        let token_id = register_adversarial_token(&context, 7);
+        let token = AdversarialTokenClient::new(&context.env, &token_id);
+        create_token_allocation(&context, &token_id, 72, 100);
+        token.mint(&context.owner, &100);
+        token.set_mode(&1);
+        assert_eq!(
+            vault.try_deposit(&72, &context.owner, &50),
+            Err(Ok(Error::UnexpectedTokenBalance))
+        );
+        assert_eq!(vault.get_allocation(&72).balance, 0);
+        assert_eq!(vault.get_allocation_accounting(&72).funded, 0);
+        assert_eq!(token.balance(&context.owner), 100);
+        assert_eq!(token.balance(&context.contract_id), 0);
+    }
+
+    #[test]
+    fn hostile_token_short_payment_rolls_back_transfer_and_accounting() {
+        let context = setup();
+        let vault = StellocVaultClient::new(&context.env, &context.contract_id);
+        let token_id = register_adversarial_token(&context, 7);
+        let token = AdversarialTokenClient::new(&context.env, &token_id);
+        create_token_allocation(&context, &token_id, 73, 100);
+        token.mint(&context.owner, &100);
+        vault.deposit(&73, &context.owner, &100);
+        let payment = vault.request_payment(
+            &73,
+            &context.recipient,
+            &40,
+            &BytesN::from_array(&context.env, &[48; 32]),
+        );
+        vault.approve_payment(&payment);
+        token.set_mode(&2);
+        assert_eq!(
+            vault.try_execute_payment(&payment),
+            Err(Ok(Error::UnexpectedTokenBalance))
+        );
+        assert!(!vault.get_payment(&payment).executed);
+        assert_eq!(vault.get_allocation(&73).balance, 100);
+        assert_eq!(vault.get_allocation_accounting(&73).reserved, 40);
+        assert_eq!(token.balance(&context.contract_id), 100);
+        assert_eq!(token.balance(&context.recipient), 0);
+        token.set_mode(&0);
+        vault.execute_payment(&payment);
+        assert_eq!(token.balance(&context.recipient), 40);
+    }
+
+    #[test]
+    fn hostile_token_short_refund_cannot_finalize_recovery() {
+        let context = setup();
+        let vault = StellocVaultClient::new(&context.env, &context.contract_id);
+        let token_id = register_adversarial_token(&context, 7);
+        let token = AdversarialTokenClient::new(&context.env, &token_id);
+        create_token_allocation(&context, &token_id, 74, 100);
+        token.mint(&context.owner, &80);
+        vault.deposit(&74, &context.owner, &80);
+        context.env.ledger().set_sequence_number(101);
+        token.set_mode(&2);
+        assert_eq!(
+            vault.try_reclaim_expired(&74),
+            Err(Ok(Error::UnexpectedTokenBalance))
+        );
+        assert_eq!(vault.get_allocation(&74).balance, 80);
+        assert_eq!(vault.get_allocation_accounting(&74).refunded, 0);
+        assert_eq!(token.balance(&context.refund_address), 0);
+        token.set_mode(&0);
+        assert_eq!(vault.reclaim_expired(&74), 80);
+        assert_eq!(token.balance(&context.refund_address), 80);
+    }
+
 }

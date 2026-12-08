@@ -62,3 +62,13 @@ The maintainer reviews this model with an independent security reviewer at each 
 - Verify token hook/reentrancy behavior, storage archival recovery and TTL on all newly introduced records.
 - Validate role-rotation ordering around pending mempool requests, ledger expiry and token transfer failure rollback.
 - Have an external reviewer independently reproduce Wasm and confirm no non-obvious state transition or authority bypass.
+
+## Additional transfer and refund threat assessment — issues #20–#24
+
+- **Unrecoverable refund destination:** a self-refund to this vault is rejected at allocation creation. A valid but lost wallet remains a permanent loss-of-access risk; immutable destinations are intentionally not overridable by governance.
+- **Hostile SEP-41 token:** allowlisting checks callable `decimals()` and `balance()`, precision 0–18, and persists the approved decimals. Transfers verify exact ledger-unit deltas. These interface checks do not authenticate token semantics; governors must assess code, issuer controls, freeze risk, fees, and authorization scope.
+- **Partial/nonstandard token transfer:** an external token may return without crediting the intended full amount. Post-transfer delta mismatches use a host-trapping `panic_with_error!` to force rollback, not a normal fallible return after side effects.
+- **Cross-contract callbacks/re-entry:** Soroban disallows recursive contract re-entry. Still, a token can fail or behave adversarially and fee/rebasing tokens remain unsupported. State updates occur before token interactions; outgoing transfer assertions ensure recipient credit.
+- **Revoked token with existing escrow:** new funding is blocked immediately when the registry is revoked, but outstanding disbursements and fixed-destination refunds are not frozen by registry policy. Ledger expiry still blocks settlement.
+- **Off-by-one expiry:** a deadline ledger is inclusive. No allocation can be created with `u32::MAX` expiry, which would make a later reclaim ledger impossible. Expiry is published only when a transaction persists the transition.
+- **Deployment and upgrade:** adding token decimal metadata is not automatically backwards-compatible with previously allowlisted on-chain entries. Reapproval or a reviewed migration and a new external audit are necessary before Mainnet release. See `docs/security/issues-20-24-token-refund-expiry.md` for the exact tests and limitations.
