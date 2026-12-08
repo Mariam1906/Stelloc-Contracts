@@ -18,15 +18,15 @@ ROOT=Path(__file__).resolve().parents[1]
 def valid_record():
     h="a"*64;commit="b"*40
     return {"schema_version":1,"network":"mainnet","decision":"GO","source_commit":commit,"wasm_sha256":h,"evidence":{
-      "audit":{"report_url":"https://review.example.org/audit/final","reviewer":"auditor-a","reviewer_signature_fingerprint":"c"*40,"unresolved_critical":0,"unresolved_high":0},
-      "governance":{"approval_record_url":"https://records.example.org/approval/1","independent_reviewer":"reviewer-b","governance_policy_url":"https://records.example.org/policy/1"},
-      "reproducible_wasm":{"source_commit":commit,"wasm_sha256":h,"independent_rebuild_sha256":h,"sbom_sha256":h,"provenance_attestation_url":"https://records.example.org/attestation/1"},
-      "testnet_drills":{"deployment_record_url":"https://records.example.org/testnet/1","incident_drill_record_url":"https://records.example.org/drill/1","drill_source_commit":commit,"drill_wasm_sha256":h},
-      "legal":{"signer":"legal-officer","signed_decision_url":"https://records.example.org/legal/1"},
-      "treasury":{"signer":"treasury-officer","signed_decision_url":"https://records.example.org/treasury/1","approved_max_fee_stroops":500000},
-      "cost":{"reviewer":"cost-reviewer","approval_url":"https://records.example.org/cost/1","simulated_max_fee_stroops":100000},
-      "rollback":{"owner":"incident-officer","playbook_url":"https://records.example.org/rollback/1","verified_drill_url":"https://records.example.org/rollback/drill"},
-      "applications":{"backend_expected_wasm_sha256":h,"frontend_expected_wasm_sha256":h,"backend_config_review_url":"https://records.example.org/backend/1","frontend_config_review_url":"https://records.example.org/frontend/1"}
+      "audit":{"report_url":"https://review.testnet-audits.org/audit/final","reviewer":"auditor-a","reviewer_signature_fingerprint":"c"*40,"unresolved_critical":0,"unresolved_high":0},
+      "governance":{"approval_record_url":"https://records.testnet-audits.org/approval/1","independent_reviewer":"reviewer-b","governance_policy_url":"https://records.testnet-audits.org/policy/1"},
+      "reproducible_wasm":{"source_commit":commit,"wasm_sha256":h,"independent_rebuild_sha256":h,"sbom_sha256":h,"provenance_attestation_url":"https://records.testnet-audits.org/attestation/1"},
+      "testnet_drills":{"deployment_record_url":"https://records.testnet-audits.org/testnet/1","incident_drill_record_url":"https://records.testnet-audits.org/drill/1","drill_source_commit":commit,"drill_wasm_sha256":h},
+      "legal":{"signer":"legal-officer","signed_decision_url":"https://records.testnet-audits.org/legal/1"},
+      "treasury":{"signer":"treasury-officer","signed_decision_url":"https://records.testnet-audits.org/treasury/1","approved_max_fee_stroops":500000},
+      "cost":{"reviewer":"cost-reviewer","approval_url":"https://records.testnet-audits.org/cost/1","simulated_max_fee_stroops":100000},
+      "rollback":{"owner":"incident-officer","playbook_url":"https://records.testnet-audits.org/rollback/1","verified_drill_url":"https://records.testnet-audits.org/rollback/drill"},
+      "applications":{"backend_expected_wasm_sha256":h,"frontend_expected_wasm_sha256":h,"backend_config_review_url":"https://records.testnet-audits.org/backend/1","frontend_config_review_url":"https://records.testnet-audits.org/frontend/1"}
     }}
 
 class ReleaseGates(unittest.TestCase):
