@@ -1,6 +1,6 @@
 # Contract public-method and assurance test matrix (#28–#29)
 
-Toolchain is locked by `rust-toolchain.toml` (Rust 1.100.1), `Cargo.lock`, and `soroban-sdk=30.0.0`. The original 49 unit tests are retained. The additional tests are `evidence_commitments_are_nonempty_immutable_and_audited`, `rejected_payments_release_reservations_and_cannot_be_revived`, and `generated_action_sequences_preserve_budget_and_token_invariants`.
+Toolchain is locked by `rust-toolchain.toml` (Rust 1.100.1), `Cargo.lock`, and `soroban-sdk=30.0.0`. The original 49 unit tests are retained. The additional tests are `evidence_commitments_are_nonempty_immutable_and_audited`, `rejected_payments_release_reservations_and_cannot_be_revived`, `unapproved_signers_cannot_reject_or_release_reserved_funds`, and `generated_action_sequences_preserve_budget_and_token_invariants`.
 
 | Public method(s) | Test focus |
 | --- | --- |
@@ -20,7 +20,7 @@ Toolchain is locked by `rust-toolchain.toml` (Rust 1.100.1), `Cargo.lock`, and `
 
 ## Deterministic stateful fuzzing
 
-The property test walks 12 fixed PRNG seeds through 40 actions each: valid/invalid requests, approvals, repeated settlements, cancellations, pauses, resumes, expiry and refunds. After **every step**, it asserts:
+The property test walks 12 fixed PRNG seeds through 40 actions each: valid/invalid requests, approvals, repeated settlements, owner cancellations, independent approver rejections, pauses, resumes, expiry and refunds. After **every step**, it asserts:
 
 1. `funded = spent + refunded + balance`.
 2. `0 <= approved <= reserved <= balance`.

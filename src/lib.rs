@@ -2371,6 +2371,32 @@ mod test {
 
 
 
+
+    #[test]
+    fn unapproved_signers_cannot_reject_or_release_reserved_funds() {
+        let context = setup();
+        let client = StellocVaultClient::new(&context.env, &context.contract_id);
+        create_allocation(&context, 100);
+        deposit_into_allocation(&context, 1, 100);
+        let payment_id = client.request_payment(
+            &1,
+            &context.recipient,
+            &35,
+            &BytesN::from_array(&context.env, &[97; 32]),
+        );
+        let old_audit = client.get_audit_checkpoint(&1);
+        // set_auths disables mock_all_auths and rejects calls without signatures.
+        context.env.set_auths(&[]);
+        assert!(client
+            .try_reject_payment(&payment_id, &context.approver)
+            .is_err());
+        context.env.mock_all_auths();
+        assert_eq!(client.get_allocation_accounting(&1).reserved, 35);
+        assert_eq!(client.get_audit_checkpoint(&1), old_audit);
+        client.reject_payment(&payment_id, &context.approver);
+        assert_eq!(client.get_allocation_accounting(&1).reserved, 0);
+    }
+
     #[test]
     fn rejected_payments_release_reservations_and_cannot_be_revived() {
         let context = setup();
@@ -2477,7 +2503,7 @@ mod test {
                 random ^= random << 13;
                 random ^= random >> 7;
                 random ^= random << 17;
-                match random % 8 {
+                match random % 9 {
                     0 | 1 => {
                         let amount = (random % 126) as i128;
                         let digest = BytesN::from_array(
@@ -2493,24 +2519,27 @@ mod test {
                             ids.push_back(id);
                         }
                     }
-                    2 | 3 | 4 if ids.len() > 0 => {
+                    2 | 3 | 4 | 5 if ids.len() > 0 => {
                         let id = ids.get((random as u32) % ids.len()).unwrap();
-                        match random % 8 {
+                        match random % 9 {
                             2 => {
                                 let _ = client.try_approve_payment(&id);
                             }
                             3 => {
                                 let _ = client.try_execute_payment(&id);
                             }
-                            _ => {
+                            4 => {
                                 let _ = client.try_cancel_payment(&id);
+                            }
+                            _ => {
+                                let _ = client.try_reject_payment(&id, &context.approver);
                             }
                         }
                     }
-                    5 => {
+                    6 => {
                         let _ = client.try_pause_allocation(&1, &quorum(&context));
                     }
-                    6 => {
+                    7 => {
                         let _ = client.try_resume_allocation(&1, &quorum(&context));
                     }
                     _ => {
